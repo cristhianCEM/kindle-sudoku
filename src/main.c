@@ -583,7 +583,11 @@ int main(int argc, char **argv) {
                         sk_ui_set_status(&ui, "Puzzle cargado");
                         sk_save_game(&game, save_path);
                         last_sec_us = sk_now_us();
+                    } else {
+                        snprintf(br->toast, sizeof(br->toast), "No se pudo abrir este puzzle");
                     }
+                } else {
+                    snprintf(br->toast, sizeof(br->toast), "Puzzle no disponible (recarga la lista)");
                 }
                 sk_ui_render(&canvas, &ui, &game, &puzzles);
                 present_canvas(&canvas, &game, true);

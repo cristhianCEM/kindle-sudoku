@@ -885,7 +885,7 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
                          "SALIR", sc(28, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
 
     sk_text_draw_aligned(c, 0, l->h - m - sc(64, 1448, l->h), l->w, sc(30, 1448, l->h),
-                         "v1.0.0  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
+                         "v1.0.1  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
                          sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
 }
 

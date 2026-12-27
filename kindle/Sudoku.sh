@@ -14,11 +14,23 @@ RUN_BIN="/var/tmp/kindle_sudoku"
 
 if [ ! -f "$SRC_BIN" ]; then
     echo "Missing binary: $SRC_BIN" > /tmp/kindle_sudoku.log
-    exit 1
+    eips 2 2 "Sudoku: falta $SRC_BIN" 2>/dev/null || true
+    exit 0
 fi
 
+# Kill any stale previous instance so EVIOCGRAB can never remain stuck
+if command -v killall >/dev/null 2>&1; then
+    killall kindle_sudoku 2>/dev/null || true
+else
+    for p in $(pidof kindle_sudoku 2>/dev/null); do
+        kill "$p" 2>/dev/null || true
+    done
+fi
+sleep 0 2>/dev/null || true
+
 # /mnt/us is mounted noexec on modern Kindle firmware (5.16+), so run from /var/tmp
-cp -f "$SRC_BIN" "$RUN_BIN" || { RUN_BIN="/tmp/kindle_sudoku"; cp -f "$SRC_BIN" "$RUN_BIN"; }
+rm -f "$RUN_BIN" 2>/dev/null || true
+cp -f "$SRC_BIN" "$RUN_BIN" || { RUN_BIN="/tmp/kindle_sudoku"; rm -f "$RUN_BIN" 2>/dev/null || true; cp -f "$SRC_BIN" "$RUN_BIN"; }
 chmod +x "$RUN_BIN"
 
 mkdir -p /mnt/us/sudokus 2>/dev/null || true
@@ -33,5 +45,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-cd "$APP_DIR" || exit 1
+cd "$APP_DIR" || exit 0
 "$RUN_BIN" > /tmp/kindle_sudoku.log 2>&1
+exit 0

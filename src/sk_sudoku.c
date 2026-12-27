@@ -120,12 +120,16 @@ typedef struct {
     uint16_t rm[9], cm[9], bm[9];
     int max_sol;
     int found;
+    uint64_t nodes;
+    uint64_t max_nodes;
     uint8_t first_sol[SK_CELLS];
     SK_Rng *rng;
 } SolverCtx;
 
 static void solve_rec(SolverCtx *ctx) {
     if (ctx->found >= ctx->max_sol) return;
+    if (ctx->max_nodes > 0 && ctx->nodes >= ctx->max_nodes) return;
+    ctx->nodes++;
 
     int best = -1;
     uint16_t best_mask = 0;
@@ -184,6 +188,8 @@ int sk_solve_count(const uint8_t grid[SK_CELLS], int max_solutions,
     memset(&ctx, 0, sizeof(ctx));
     memcpy(ctx.grid, grid, SK_CELLS);
     ctx.max_sol = max_solutions;
+    /* Safety node cap so pathological 17-clue unsolvable custom puzzles never freeze the Kindle */
+    ctx.max_nodes = 400000ULL;
     ctx.rng = rng;
 
     for (int i = 0; i < SK_CELLS; i++) {
