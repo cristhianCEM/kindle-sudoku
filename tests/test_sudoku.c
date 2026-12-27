@@ -4,6 +4,7 @@
 
 #include "sk_fs.h"
 #include "sk_loader.h"
+#include "sk_save.h"
 #include "sk_sudoku.h"
 
 #define CHECK(cond) do { \
@@ -366,6 +367,68 @@ static void test_fs_and_puzzle_crud(void) {
     printf("[PASS] test_fs_and_puzzle_crud\n");
 }
 
+static void test_save_and_bom_edge_cases(void) {
+    /* 1. Save/load roundtrip including corner notes, options, solved hashes & auto_solved */
+    const char *save_p = "build/test_save_tmp.bin";
+    remove(save_p);
+    const char *s =
+        "530070000600195000098000060"
+        "800060003400803001700020006"
+        "060000280000419005000080079";
+    uint8_t given[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) given[i] = (uint8_t)(s[i] - '0');
+
+    SK_Game g, loaded;
+    sk_game_defaults(&g);
+    CHECK(sk_game_start_puzzle(&g, given, SK_DIFF_HARD, "Save Test", true));
+    g.elapsed_sec = 321;
+    g.notes[2] = (uint16_t)((1u << 1) | (1u << 4));
+    g.opts.refresh_mode = 1;
+    g.auto_solved = true;
+    sk_game_mark_solved_hash(&g, 0x123456789ABCDEF0ULL);
+    CHECK(sk_save_game(&g, save_p));
+
+    sk_game_defaults(&loaded);
+    CHECK(sk_load_game(&loaded, save_p));
+    CHECK(loaded.active && loaded.auto_solved && !loaded.won);
+    CHECK(loaded.elapsed_sec == 321);
+    CHECK(loaded.notes[2] == g.notes[2]);
+    CHECK(loaded.opts.refresh_mode == 1);
+    CHECK(sk_game_is_solved_hash(&loaded, 0x123456789ABCDEF0ULL));
+    remove(save_p);
+
+    /* 2. UTF-8 BOM at start of text file & append without trailing newline */
+    const char *bom_txt =
+        "\xEF\xBB\xBF"
+        "530070000600195000098000060800060003400803001700020006060000280000419005000080079 | BOM Ok";
+    SK_PuzzleList pl;
+    memset(&pl, 0, sizeof(pl));
+    CHECK(sk_loader_parse_text(bom_txt, "bom.txt", &pl) == 1);
+    CHECK(strcmp(pl.items[0].title, "BOM Ok") == 0);
+
+    const char *no_nl_p = "build/test_nonl.txt";
+    FILE *f = fopen(no_nl_p, "wb");
+    CHECK(f != NULL);
+    fputs("530070000600195000098000060800060003400803001700020006060000280000419005000080079 | First", f);
+    fclose(f);
+
+    const char *s2 =
+        "003020600900305001001806400"
+        "008102900700000008006708200"
+        "002609500800203009005010300";
+    uint8_t g2[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) g2[i] = (uint8_t)(s2[i] - '0');
+    char err[96] = "";
+    CHECK(sk_loader_append_to_file(no_nl_p, g2, "Second", NULL, NULL, NULL, 0, err, sizeof(err)) == 1);
+    memset(&pl, 0, sizeof(pl));
+    CHECK(sk_loader_load_file(no_nl_p, "nonl.txt", &pl) == 2);
+    CHECK(strcmp(pl.items[0].title, "First") == 0);
+    CHECK(strcmp(pl.items[1].title, "Second") == 0);
+    remove(no_nl_p);
+
+    printf("[PASS] test_save_and_bom_edge_cases\n");
+}
+
 int main(void) {
     test_solver_and_uniqueness();
     test_generator_all_difficulties();
@@ -374,6 +437,7 @@ int main(void) {
     test_incremental_solver_job();
     test_save_custom_roundtrip();
     test_fs_and_puzzle_crud();
+    test_save_and_bom_edge_cases();
     printf("ALL TESTS PASSED\n");
     return 0;
 }
