@@ -626,8 +626,11 @@ bool sk_platform_is_kindle(void) {
 
 const char *sk_storage_file(const char *filename, char *buf, int buf_size) {
     struct stat st;
-    if (stat("/mnt/us/documents", &st) == 0 && S_ISDIR(st.st_mode)) {
-        snprintf(buf, (size_t)buf_size, "/mnt/us/documents/%s", filename);
+    if (mkdir("/mnt/us/sudokus", 0755) == 0 ||
+        (stat("/mnt/us/sudokus", &st) == 0 && S_ISDIR(st.st_mode))) {
+        snprintf(buf, (size_t)buf_size, "/mnt/us/sudokus/%s", filename);
+    } else if (stat("/mnt/us/games/kindle-sudoku", &st) == 0 && S_ISDIR(st.st_mode)) {
+        snprintf(buf, (size_t)buf_size, "/mnt/us/games/kindle-sudoku/%s", filename);
     } else {
         snprintf(buf, (size_t)buf_size, "/tmp/%s", filename);
     }

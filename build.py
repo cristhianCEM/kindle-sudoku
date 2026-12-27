@@ -163,6 +163,7 @@ def run_tests() -> None:
         ("1072x1448", "conflict", "conflict"),
         ("1072x1448", "solve_confirm", "solve_confirm"),
         ("1072x1448", "solving", "solving"),
+        ("1072x1448", "editor", "editor"),
         ("1072x1448", "du_mode", "du_mode"),
         ("1236x1648", "pw5_game", "game_notes"),
         ("600x800",   "basic_game", "game_notes"),
@@ -246,11 +247,12 @@ def package_kindle() -> None:
     build_icon()
     bin_path = build_kindle()
     docs_dir = os.path.join(DIST_DIR, "documents")
-    puzzles_dst = os.path.join(docs_dir, "sudoku_puzzles")
+    sudokus_dst = os.path.join(DIST_DIR, "sudokus")
     game_dir = os.path.join(DIST_DIR, "games", "kindle-sudoku")
     if os.path.isdir(DIST_DIR):
         shutil.rmtree(DIST_DIR)
-    os.makedirs(puzzles_dst, exist_ok=True)
+    os.makedirs(docs_dir, exist_ok=True)
+    os.makedirs(sudokus_dst, exist_ok=True)
     os.makedirs(game_dir, exist_ok=True)
 
     shutil.copy2(bin_path, os.path.join(game_dir, "kindle_sudoku"))
@@ -266,7 +268,7 @@ def package_kindle() -> None:
         for name in sorted(os.listdir(puzzles_src)):
             src_f = os.path.join(puzzles_src, name)
             if os.path.isfile(src_f):
-                copy_lf(src_f, os.path.join(puzzles_dst, name))
+                copy_lf(src_f, os.path.join(sudokus_dst, name))
 
     print(f"Packaged Kindle bundle ready in: {DIST_DIR}")
 

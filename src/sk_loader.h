@@ -2,6 +2,7 @@
 #define SK_LOADER_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "sk_sudoku.h"
 
@@ -36,8 +37,20 @@ int sk_loader_load_file(const char *path, const char *source_name, SK_PuzzleList
 /* Scans a directory for .txt, .sdm, .sdk files and loads all valid puzzles. */
 int sk_loader_scan_dir(const char *dir_path, SK_PuzzleList *out_list);
 
-/* Convenience scanner: scans override_dir if given, else Kindle & local folders. */
+/* Convenience scanner: scans override_dir if given, else /mnt/us/sudokus & fallbacks. */
 void sk_loader_scan_default(const char *override_dir, SK_PuzzleList *out_list);
+
+/* Returns default folder where newly created custom puzzles are saved. */
+const char *sk_loader_default_save_dir(const char *override_dir, char *buf, size_t buf_sz);
+
+/* Validates and appends a user-created Sudoku puzzle to `<dir_path>/mis_sudokus.txt`.
+ * Returns 1 on success, 0 on invalid/duplicate (with message in out_err), -1 on I/O error. */
+int sk_loader_save_custom(const char *dir_path, const uint8_t given[SK_CELLS],
+                          const SK_PuzzleList *existing,
+                          SK_Difficulty *out_diff, bool *out_unique,
+                          char *out_title, size_t title_sz,
+                          char *out_path, size_t path_sz,
+                          char *out_err, size_t err_sz);
 
 #ifdef __cplusplus
 }

@@ -6,7 +6,7 @@
 
 # Scriptlet launcher for modern Kindle jailbreaks (5.16.3+ / Universal Hotfix / Jobman).
 # Place this file in /mnt/us/documents/Sudoku.sh and the folder in /mnt/us/games/kindle-sudoku/
-# Custom puzzles go in /mnt/us/documents/sudoku_puzzles/
+# Custom puzzles live in /mnt/us/sudokus/ (outside documents/, so Kindle won't index them as books!)
 
 APP_DIR="/mnt/us/games/kindle-sudoku"
 SRC_BIN="$APP_DIR/kindle_sudoku"
@@ -21,7 +21,7 @@ fi
 cp -f "$SRC_BIN" "$RUN_BIN" || { RUN_BIN="/tmp/kindle_sudoku"; cp -f "$SRC_BIN" "$RUN_BIN"; }
 chmod +x "$RUN_BIN"
 
-mkdir -p /mnt/us/documents/sudoku_puzzles 2>/dev/null || true
+mkdir -p /mnt/us/sudokus 2>/dev/null || true
 
 # Prevent Kindle screensaver while playing (restored on exit)
 PREV_SS="$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null || echo 0)"

@@ -1,5 +1,5 @@
 # Paquete de ejemplo para Kindle Sudoku
-# Coloca tus propios archivos .txt, .sdm o .sdk en /mnt/us/documents/sudoku_puzzles/
+# Coloca tus propios archivos .txt, .sdm o .sdk en /mnt/us/sudokus/ (raíz del Kindle)
 # Formatos aceptados:
 #   1) Una línea de 81 dígitos (0 o . para casilla vacía) + opcional "| Título"
 #   2) Cuadrícula de 9 líneas (acepta espacios, |, -, +)

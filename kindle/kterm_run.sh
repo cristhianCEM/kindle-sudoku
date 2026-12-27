@@ -9,7 +9,7 @@ RUN_BIN="/var/tmp/kindle_sudoku"
 cp -f "$SRC_BIN" "$RUN_BIN" || { RUN_BIN="/tmp/kindle_sudoku"; cp -f "$SRC_BIN" "$RUN_BIN"; }
 chmod +x "$RUN_BIN"
 
-mkdir -p /mnt/us/documents/sudoku_puzzles 2>/dev/null || true
+mkdir -p /mnt/us/sudokus 2>/dev/null || true
 
 lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null || true
 trap 'lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null || true' EXIT INT TERM

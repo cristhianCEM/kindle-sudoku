@@ -1,11 +1,13 @@
 #include "sk_loader.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
+#include <direct.h>
 #include <windows.h>
 #else
 #include <dirent.h>
@@ -279,6 +281,142 @@ int sk_loader_scan_dir(const char *dir_path, SK_PuzzleList *out_list) {
     return out_list->count - before;
 }
 
+static bool ensure_dir(const char *dir_path) {
+    if (!dir_path || !dir_path[0]) return false;
+#ifdef _WIN32
+    if (_mkdir(dir_path) == 0 || errno == EEXIST) return true;
+    DWORD attr = GetFileAttributesA(dir_path);
+    return (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY));
+#else
+    if (mkdir(dir_path, 0755) == 0 || errno == EEXIST) return true;
+    struct stat st;
+    return (stat(dir_path, &st) == 0 && S_ISDIR(st.st_mode));
+#endif
+}
+
+const char *sk_loader_default_save_dir(const char *override_dir, char *buf, size_t buf_sz) {
+    if (override_dir && override_dir[0]) {
+        snprintf(buf, buf_sz, "%s", override_dir);
+        return buf;
+    }
+#ifndef _WIN32
+    struct stat st;
+    if (stat("/mnt/us", &st) == 0 && S_ISDIR(st.st_mode)) {
+        snprintf(buf, buf_sz, "/mnt/us/sudokus");
+        return buf;
+    }
+#endif
+    snprintf(buf, buf_sz, "puzzles");
+    return buf;
+}
+
+static int next_custom_number(const SK_PuzzleList *existing) {
+    int max_n = 0;
+    if (!existing) return 1;
+    for (int i = 0; i < existing->count; i++) {
+        int n = 0;
+        if (sscanf(existing->items[i].title, "Mi Sudoku #%d", &n) == 1 && n > max_n) {
+            max_n = n;
+        }
+    }
+    return max_n + 1;
+}
+
+int sk_loader_save_custom(const char *dir_path, const uint8_t given[SK_CELLS],
+                          const SK_PuzzleList *existing,
+                          SK_Difficulty *out_diff, bool *out_unique,
+                          char *out_title, size_t title_sz,
+                          char *out_path, size_t path_sz,
+                          char *out_err, size_t err_sz) {
+    if (!dir_path || !given) return -1;
+    int clues = sk_count_clues(given);
+    if (clues < 17) {
+        if (out_err && err_sz) {
+            snprintf(out_err, err_sz, "Faltan pistas (%d/17 mínimo)", clues);
+        }
+        return 0;
+    }
+    if (sk_has_immediate_conflict(given)) {
+        if (out_err && err_sz) {
+            snprintf(out_err, err_sz, "Hay números duplicados en fila, col o caja");
+        }
+        return 0;
+    }
+
+    uint64_t hash = sk_puzzle_hash(given);
+    if (existing) {
+        for (int i = 0; i < existing->count; i++) {
+            if (existing->items[i].hash == hash) {
+                if (out_err && err_sz) {
+                    snprintf(out_err, err_sz, "Este puzzle ya existe: %s", existing->items[i].title);
+                }
+                return 0;
+            }
+        }
+    }
+
+    uint8_t sol[SK_CELLS];
+    int sols = sk_solve_count(given, 2, sol, NULL);
+    if (sols == 0) {
+        if (out_err && err_sz) {
+            snprintf(out_err, err_sz, "El tablero no tiene solución válida");
+        }
+        return 0;
+    }
+
+    SK_Grade gr = sk_grade_puzzle(given);
+    if (out_diff) *out_diff = gr.difficulty;
+    if (out_unique) *out_unique = (sols == 1);
+
+    if (!ensure_dir(dir_path)) {
+        if (out_err && err_sz) {
+            snprintf(out_err, err_sz, "No se pudo crear la carpeta %s", dir_path);
+        }
+        return -1;
+    }
+
+    char path[512];
+#ifdef _WIN32
+    snprintf(path, sizeof(path), "%s\\mis_sudokus.txt", dir_path);
+#else
+    snprintf(path, sizeof(path), "%s/mis_sudokus.txt", dir_path);
+#endif
+    if (out_path && path_sz) snprintf(out_path, path_sz, "%s", path);
+
+    int num = next_custom_number(existing);
+    char title[48];
+    snprintf(title, sizeof(title), "Mi Sudoku #%d", num);
+    if (out_title && title_sz) snprintf(out_title, title_sz, "%s", title);
+
+    char line81[SK_CELLS + 1];
+    for (int i = 0; i < SK_CELLS; i++) {
+        line81[i] = (given[i] >= 1 && given[i] <= 9) ? (char)('0' + given[i]) : '0';
+    }
+    line81[SK_CELLS] = '\0';
+
+    FILE *f = fopen(path, "ab");
+    if (!f) {
+        if (out_err && err_sz) {
+            snprintf(out_err, err_sz, "Error al abrir %s", path);
+        }
+        return -1;
+    }
+    int nwr = fprintf(f, "# Creado en Kindle Sudoku (%s, %d pistas%s)\n%s | %s\n\n",
+                      sk_diff_label(gr.difficulty), clues,
+                      (sols == 1) ? ", solución única" : ", múltiples soluciones",
+                      line81, title);
+    bool ok = (nwr > 0);
+    if (fflush(f) != 0) ok = false;
+    if (fclose(f) != 0) ok = false;
+    if (!ok) {
+        if (out_err && err_sz) {
+            snprintf(out_err, err_sz, "Error al escribir en %s", path);
+        }
+        return -1;
+    }
+    return 1;
+}
+
 void sk_loader_scan_default(const char *override_dir, SK_PuzzleList *out_list) {
     memset(out_list, 0, sizeof(*out_list));
     if (override_dir && override_dir[0]) {
@@ -286,7 +424,7 @@ void sk_loader_scan_default(const char *override_dir, SK_PuzzleList *out_list) {
         return;
     }
     const char *dirs[] = {
-        "/mnt/us/documents/sudoku_puzzles",
+        "/mnt/us/sudokus",
         "/mnt/us/games/kindle-sudoku/puzzles",
         "puzzles",
         NULL
