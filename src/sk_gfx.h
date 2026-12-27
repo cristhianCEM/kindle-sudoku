@@ -34,7 +34,11 @@ typedef enum {
     SK_ICON_MENU,
     SK_ICON_CHECK,
     SK_ICON_BACK,
-    SK_ICON_SOLVE
+    SK_ICON_SOLVE,
+    SK_ICON_FOLDER,
+    SK_ICON_FILE,
+    SK_ICON_PLUS,
+    SK_ICON_MORE
 } SK_Icon;
 
 typedef struct {

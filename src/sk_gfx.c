@@ -722,6 +722,46 @@ void sk_draw_icon(SK_Canvas *c, SK_Icon icon, int x, int y, int size, uint8_t gr
             sk_line_aa(c, x + s * 0.80f, y + s * 0.20f, x + s * 0.80f, y + s * 0.32f, w * 0.75f, gray);
             break;
 
+        case SK_ICON_FOLDER: {
+            int fx = x + (int)(s * 0.10f);
+            int fy = y + (int)(s * 0.26f);
+            int fw = (int)(s * 0.80f);
+            int fh = (int)(s * 0.56f);
+            int tab_w = (int)(s * 0.34f);
+            int tab_h = (int)(s * 0.12f);
+            sk_fill_round_rect(c, fx, fy - tab_h + 2, tab_w, tab_h + 4, 3, gray);
+            sk_fill_round_rect(c, fx, fy, fw, fh, 5, gray);
+            break;
+        }
+
+        case SK_ICON_FILE: {
+            int fx = x + (int)(s * 0.18f);
+            int fy = y + (int)(s * 0.12f);
+            int fw = (int)(s * 0.64f);
+            int fh = (int)(s * 0.76f);
+            int t = (int)ceilf(w);
+            sk_round_rect_outline(c, fx, fy, fw, fh, 4, t > 1 ? t - 1 : 1, gray);
+            for (int r = 0; r < 3; r++) {
+                int ly = fy + (int)(fh * (0.30f + 0.22f * (float)r));
+                sk_fill_rect(c, fx + (int)(fw * 0.20f), ly, (int)(fw * 0.60f), 2, gray);
+            }
+            break;
+        }
+
+        case SK_ICON_PLUS:
+            sk_line_aa(c, cx, y + s * 0.20f, cx, y + s * 0.80f, w * 1.2f, gray);
+            sk_line_aa(c, x + s * 0.20f, cy, x + s * 0.80f, cy, w * 1.2f, gray);
+            break;
+
+        case SK_ICON_MORE: {
+            int dr = (int)(s * 0.085f);
+            if (dr < 2) dr = 2;
+            sk_fill_circle(c, (int)(x + s * 0.24f), (int)cy, dr, gray);
+            sk_fill_circle(c, (int)cx, (int)cy, dr, gray);
+            sk_fill_circle(c, (int)(x + s * 0.76f), (int)cy, dr, gray);
+            break;
+        }
+
         default:
             break;
     }

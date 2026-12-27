@@ -417,6 +417,206 @@ int sk_loader_save_custom(const char *dir_path, const uint8_t given[SK_CELLS],
     return 1;
 }
 
+static void grid_to_line81(const uint8_t grid[SK_CELLS], char out[SK_CELLS + 1]) {
+    for (int i = 0; i < SK_CELLS; i++) {
+        out[i] = (grid[i] >= 1 && grid[i] <= 9) ? (char)('0' + grid[i]) : '0';
+    }
+    out[SK_CELLS] = '\0';
+}
+
+bool sk_loader_write_file(const char *path, const SK_PuzzleList *list) {
+    if (!path || !path[0] || !list) return false;
+    char tmp[520];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    fprintf(f, "# Archivo de puzzles para Kindle Sudoku\n\n");
+    char line81[SK_CELLS + 1];
+    bool ok = true;
+    for (int i = 0; i < list->count; i++) {
+        const SK_CustomPuzzle *p = &list->items[i];
+        grid_to_line81(p->given, line81);
+        if (fprintf(f, "# %s (%d pistas%s)\n%s | %s\n\n",
+                    sk_diff_label(p->difficulty), p->clues,
+                    p->unique_solution ? ", solución única" : ", múltiples soluciones",
+                    line81, p->title[0] ? p->title : "Puzzle") <= 0) {
+            ok = false;
+            break;
+        }
+    }
+    if (fflush(f) != 0) ok = false;
+    if (fclose(f) != 0) ok = false;
+    if (!ok) {
+        remove(tmp);
+        return false;
+    }
+#ifdef _WIN32
+    remove(path);
+#endif
+    return (rename(tmp, path) == 0);
+}
+
+int sk_loader_append_to_file(const char *file_path, const uint8_t given[SK_CELLS],
+                             const char *title,
+                             SK_Difficulty *out_diff, bool *out_unique,
+                             char *out_title, size_t title_sz,
+                             char *out_err, size_t err_sz) {
+    if (!file_path || !given) return -1;
+    int clues = sk_count_clues(given);
+    if (clues < 17) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Faltan pistas (%d/17 mínimo)", clues);
+        return 0;
+    }
+    if (sk_has_immediate_conflict(given)) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Hay números duplicados");
+        return 0;
+    }
+    uint8_t sol[SK_CELLS];
+    int sols = sk_solve_count(given, 2, sol, NULL);
+    if (sols == 0) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "El tablero no tiene solución");
+        return 0;
+    }
+
+    SK_PuzzleList *cur = (SK_PuzzleList *)calloc(1, sizeof(SK_PuzzleList));
+    if (!cur) return -1;
+    sk_loader_load_file(file_path, "custom", cur);
+    uint64_t h = sk_puzzle_hash(given);
+    for (int i = 0; i < cur->count; i++) {
+        if (cur->items[i].hash == h) {
+            if (out_err && err_sz) snprintf(out_err, err_sz, "Ya existe en este archivo: %s", cur->items[i].title);
+            free(cur);
+            return 0;
+        }
+    }
+
+    SK_Grade gr = sk_grade_puzzle(given);
+    if (out_diff) *out_diff = gr.difficulty;
+    if (out_unique) *out_unique = (sols == 1);
+
+    char final_title[48];
+    if (title && title[0]) {
+        snprintf(final_title, sizeof(final_title), "%s", title);
+    } else {
+        int num = next_custom_number(cur);
+        snprintf(final_title, sizeof(final_title), "Mi Sudoku #%d", num);
+    }
+    if (out_title && title_sz) snprintf(out_title, title_sz, "%s", final_title);
+    free(cur);
+
+    char line81[SK_CELLS + 1];
+    grid_to_line81(given, line81);
+    FILE *f = fopen(file_path, "ab");
+    if (!f) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Error al abrir el archivo");
+        return -1;
+    }
+    int nwr = fprintf(f, "# %s (%d pistas%s)\n%s | %s\n\n",
+                      sk_diff_label(gr.difficulty), clues,
+                      (sols == 1) ? ", solución única" : ", múltiples soluciones",
+                      line81, final_title);
+    bool ok = (nwr > 0) && (fflush(f) == 0);
+    if (fclose(f) != 0) ok = false;
+    if (!ok) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Error al guardar en archivo");
+        return -1;
+    }
+    return 1;
+}
+
+int sk_loader_update_puzzle(const char *file_path, int index,
+                            const uint8_t given[SK_CELLS], const char *new_title,
+                            SK_Difficulty *out_diff, bool *out_unique,
+                            char *out_err, size_t err_sz) {
+    SK_PuzzleList *list = (SK_PuzzleList *)calloc(1, sizeof(SK_PuzzleList));
+    if (!list) return -1;
+    sk_loader_load_file(file_path, "custom", list);
+    if (index < 0 || index >= list->count) {
+        free(list);
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Puzzle no encontrado");
+        return 0;
+    }
+    const uint8_t *use_grid = given ? given : list->items[index].given;
+    int clues = sk_count_clues(use_grid);
+    if (clues < 17) {
+        free(list);
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Faltan pistas (%d/17 mínimo)", clues);
+        return 0;
+    }
+    if (sk_has_immediate_conflict(use_grid)) {
+        free(list);
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Hay números duplicados");
+        return 0;
+    }
+    uint8_t sol[SK_CELLS];
+    int sols = sk_solve_count(use_grid, 2, sol, NULL);
+    if (sols == 0) {
+        free(list);
+        if (out_err && err_sz) snprintf(out_err, err_sz, "El tablero no tiene solución");
+        return 0;
+    }
+    SK_Grade gr = sk_grade_puzzle(use_grid);
+    memcpy(list->items[index].given, use_grid, SK_CELLS);
+    list->items[index].difficulty = gr.difficulty;
+    list->items[index].clues = clues;
+    list->items[index].unique_solution = (sols == 1);
+    list->items[index].hash = sk_puzzle_hash(use_grid);
+    if (new_title && new_title[0]) {
+        snprintf(list->items[index].title, sizeof(list->items[index].title), "%s", new_title);
+    }
+    if (out_diff) *out_diff = gr.difficulty;
+    if (out_unique) *out_unique = (sols == 1);
+
+    bool ok = sk_loader_write_file(file_path, list);
+    free(list);
+    if (!ok) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "No se pudo actualizar el archivo");
+        return -1;
+    }
+    return 1;
+}
+
+int sk_loader_delete_puzzle(const char *file_path, int index, char *out_err, size_t err_sz) {
+    SK_PuzzleList *list = (SK_PuzzleList *)calloc(1, sizeof(SK_PuzzleList));
+    if (!list) return -1;
+    sk_loader_load_file(file_path, "custom", list);
+    if (index < 0 || index >= list->count) {
+        free(list);
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Puzzle no encontrado");
+        return 0;
+    }
+    for (int i = index; i < list->count - 1; i++) {
+        list->items[i] = list->items[i + 1];
+    }
+    list->count--;
+    bool ok = sk_loader_write_file(file_path, list);
+    free(list);
+    if (!ok) {
+        if (out_err && err_sz) snprintf(out_err, err_sz, "No se pudo guardar el archivo");
+        return -1;
+    }
+    return 1;
+}
+
+int sk_loader_move_puzzle(const char *src_path, int index, const char *dst_path,
+                          char *out_err, size_t err_sz) {
+    if (!src_path || !dst_path || strcmp(src_path, dst_path) == 0) return 1;
+    SK_PuzzleList *src = (SK_PuzzleList *)calloc(1, sizeof(SK_PuzzleList));
+    if (!src) return -1;
+    sk_loader_load_file(src_path, "custom", src);
+    if (index < 0 || index >= src->count) {
+        free(src);
+        if (out_err && err_sz) snprintf(out_err, err_sz, "Puzzle no encontrado");
+        return 0;
+    }
+    int rc = sk_loader_append_to_file(dst_path, src->items[index].given,
+                                      src->items[index].title,
+                                      NULL, NULL, NULL, 0, out_err, err_sz);
+    free(src);
+    if (rc != 1) return rc;
+    return sk_loader_delete_puzzle(src_path, index, out_err, err_sz);
+}
+
 void sk_loader_scan_default(const char *override_dir, SK_PuzzleList *out_list) {
     memset(out_list, 0, sizeof(*out_list));
     if (override_dir && override_dir[0]) {

@@ -52,6 +52,29 @@ int sk_loader_save_custom(const char *dir_path, const uint8_t given[SK_CELLS],
                           char *out_path, size_t path_sz,
                           char *out_err, size_t err_sz);
 
+/* Atomically rewrites an entire puzzle list to a file in standard 81-char format. */
+bool sk_loader_write_file(const char *path, const SK_PuzzleList *list);
+
+/* Appends a single validated puzzle directly to a specific file. */
+int sk_loader_append_to_file(const char *file_path, const uint8_t given[SK_CELLS],
+                             const char *title,
+                             SK_Difficulty *out_diff, bool *out_unique,
+                             char *out_title, size_t title_sz,
+                             char *out_err, size_t err_sz);
+
+/* Replaces puzzle at `index` inside `file_path` (clues and/or title). */
+int sk_loader_update_puzzle(const char *file_path, int index,
+                            const uint8_t given[SK_CELLS], const char *new_title,
+                            SK_Difficulty *out_diff, bool *out_unique,
+                            char *out_err, size_t err_sz);
+
+/* Deletes puzzle at `index` from `file_path`. */
+int sk_loader_delete_puzzle(const char *file_path, int index, char *out_err, size_t err_sz);
+
+/* Moves puzzle at `index` from `src_path` to `dst_path` (safely appends before deleting). */
+int sk_loader_move_puzzle(const char *src_path, int index, const char *dst_path,
+                          char *out_err, size_t err_sz);
+
 #ifdef __cplusplus
 }
 #endif
