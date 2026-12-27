@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "sk_fs.h"
 #include "sk_loader.h"
 #include "sk_sudoku.h"
 
@@ -283,6 +284,88 @@ static void test_save_custom_roundtrip(void) {
     printf("[PASS] test_save_custom_roundtrip\n");
 }
 
+static void test_fs_and_puzzle_crud(void) {
+    char root[SK_FS_PATH_MAX], err[96] = "", created_a[SK_FS_PATH_MAX] = "";
+    char dir_a[SK_FS_PATH_MAX], dir_b[SK_FS_PATH_MAX], dir_sub[SK_FS_PATH_MAX];
+    char file_b[SK_FS_PATH_MAX], new_name[SK_FS_NAME_MAX] = "";
+    sk_fs_root_dir("build/test_fs_root", root, sizeof(root));
+    /* Clean leftover from previous run if any */
+    SK_FsList init_ls;
+    sk_fs_list_dir(root, &init_ls);
+    for (int i = 0; i < init_ls.count; i++) {
+        char p[SK_FS_PATH_MAX];
+        sk_fs_join(root, init_ls.items[i].name, p, sizeof(p));
+        if (init_ls.items[i].is_dir) sk_fs_delete_dir_recursive(root, p, err, sizeof(err));
+        else sk_fs_delete_file(p, err, sizeof(err));
+    }
+
+    /* Safety checks */
+    CHECK(!sk_fs_is_safe_name(".."));
+    CHECK(!sk_fs_is_safe_name("a/b"));
+    CHECK(!sk_fs_is_safe_name("bad:name"));
+    CHECK(sk_fs_is_safe_name("Faciles_2026"));
+
+    /* Create folders & file */
+    CHECK(sk_fs_create_dir(root, "Faciles", err, sizeof(err)) == 1);
+    CHECK(sk_fs_create_dir(root, "Duros", err, sizeof(err)) == 1);
+    CHECK(sk_fs_create_dir(root, "Faciles", err, sizeof(err)) == 0); /* duplicate */
+    sk_fs_join(root, "Faciles", dir_a, sizeof(dir_a));
+    sk_fs_join(root, "Duros", dir_b, sizeof(dir_b));
+    CHECK(sk_fs_create_file(dir_a, "diarios", created_a, sizeof(created_a), err, sizeof(err)) == 1);
+    CHECK(sk_fs_create_file(dir_b, "reto", file_b, sizeof(file_b), err, sizeof(err)) == 1);
+
+    /* Prevent moving folder into itself */
+    CHECK(sk_fs_move(root, dir_a, dir_a, true, err, sizeof(err)) == 0);
+
+    /* Move folder Faciles -> Duros/Faciles */
+    CHECK(sk_fs_move(root, dir_a, dir_b, true, err, sizeof(err)) == 1);
+    sk_fs_join(dir_b, "Faciles", dir_sub, sizeof(dir_sub));
+    CHECK(sk_fs_count_tree(dir_b) == 3); /* reto.txt + Faciles + diarios.txt */
+
+    /* Rename file inside Duros/Faciles preserving extension */
+    CHECK(sk_fs_rename(dir_sub, "diarios.txt", "favoritos", false, new_name, sizeof(new_name), err, sizeof(err)) == 1);
+    CHECK(strcmp(new_name, "favoritos.txt") == 0);
+    char fav_path[SK_FS_PATH_MAX];
+    sk_fs_join(dir_sub, "favoritos.txt", fav_path, sizeof(fav_path));
+
+    /* Puzzle CRUD: append, edit title/clue, move to reto.txt, delete */
+    const char *s =
+        "530070000600195000098000060"
+        "800060003400803001700020006"
+        "060000280000419005000080079";
+    uint8_t given[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) given[i] = (uint8_t)(s[i] - '0');
+
+    CHECK(sk_loader_append_to_file(fav_path, given, "Original", NULL, NULL, NULL, 0, err, sizeof(err)) == 1);
+    CHECK(sk_loader_update_puzzle(fav_path, 0, given, "Renombrado", NULL, NULL, err, sizeof(err)) == 1);
+
+    SK_PuzzleList pl;
+    memset(&pl, 0, sizeof(pl));
+    sk_loader_load_file(fav_path, "favoritos.txt", &pl);
+    CHECK(pl.count == 1);
+    CHECK(strcmp(pl.items[0].title, "Renombrado") == 0);
+
+    CHECK(sk_loader_move_puzzle(fav_path, 0, file_b, err, sizeof(err)) == 1);
+    memset(&pl, 0, sizeof(pl));
+    sk_loader_load_file(fav_path, "favoritos.txt", &pl);
+    CHECK(pl.count == 0);
+    memset(&pl, 0, sizeof(pl));
+    sk_loader_load_file(file_b, "reto.txt", &pl);
+    CHECK(pl.count == 1);
+    CHECK(strcmp(pl.items[0].title, "Renombrado") == 0);
+
+    CHECK(sk_loader_delete_puzzle(file_b, 0, err, sizeof(err)) == 1);
+    memset(&pl, 0, sizeof(pl));
+    sk_loader_load_file(file_b, "reto.txt", &pl);
+    CHECK(pl.count == 0);
+
+    /* Move targets list excludes root deletion */
+    CHECK(sk_fs_delete_dir_recursive(root, root, err, sizeof(err)) == 0);
+    CHECK(sk_fs_delete_dir_recursive(root, dir_b, err, sizeof(err)) == 1);
+
+    printf("[PASS] test_fs_and_puzzle_crud\n");
+}
+
 int main(void) {
     test_solver_and_uniqueness();
     test_generator_all_difficulties();
@@ -290,6 +373,7 @@ int main(void) {
     test_custom_loader_formats();
     test_incremental_solver_job();
     test_save_custom_roundtrip();
+    test_fs_and_puzzle_crud();
     printf("ALL TESTS PASSED\n");
     return 0;
 }
