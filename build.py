@@ -5,7 +5,8 @@ Commands:
     python build.py host     -> Build native headless preview binary
     python build.py test     -> Run unit tests + headless visual preview tests + PNG export
     python build.py kindle   -> Cross-compile static ARMv7 hard-float ELF binary for Kindle
-    python build.py package  -> Build ready-to-copy dist/ folder (documents/ + games/)
+    python build.py package  -> Build ready-to-copy dist/ folder (documents/ + games/ + sudokus/)
+    python build.py release  -> Run full tests + package dist/ + create versioned .zip release
     python build.py icon     -> Regenerate Kindle library cover and embed in kindle/Sudoku.sh
     python build.py clean    -> Remove build/ and dist/
 """
@@ -13,6 +14,9 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
+
+VERSION = "1.0.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.path.join(ROOT, "build")
@@ -45,6 +49,7 @@ TEST_SRCS = [
     "src/sk_sudoku.c",
     "src/sk_fs.c",
     "src/sk_loader.c",
+    "src/sk_save.c",
 ]
 
 
@@ -278,6 +283,22 @@ def package_kindle() -> None:
     print(f"Packaged Kindle bundle ready in: {DIST_DIR}")
 
 
+def build_release() -> None:
+    run_tests()
+    package_kindle()
+    rel_dir = os.path.join(BUILD_DIR, "releases")
+    os.makedirs(rel_dir, exist_ok=True)
+    zip_path = os.path.join(rel_dir, f"kindle-sudoku-v{VERSION}.zip")
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for base, _dirs, files in os.walk(DIST_DIR):
+            for name in sorted(files):
+                full = os.path.join(base, name)
+                arc = os.path.relpath(full, DIST_DIR).replace("\\", "/")
+                zf.write(full, arc)
+    size_kb = os.path.getsize(zip_path) / 1024.0
+    print(f"Created release archive: {zip_path} ({size_kb:.1f} KB)")
+
+
 def clean() -> None:
     for d in (BUILD_DIR, DIST_DIR):
         if os.path.isdir(d):
@@ -295,6 +316,8 @@ def main() -> int:
         build_kindle()
     elif action == "package":
         package_kindle()
+    elif action == "release":
+        build_release()
     elif action == "icon":
         build_icon()
     elif action == "clean":
