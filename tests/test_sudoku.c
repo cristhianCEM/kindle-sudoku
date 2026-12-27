@@ -246,12 +246,50 @@ static void test_incremental_solver_job(void) {
            steps, (unsigned long long)job.nodes_explored);
 }
 
+static void test_save_custom_roundtrip(void) {
+    const char *dir = "build/test_sudokus_tmp";
+    const char *file = "build/test_sudokus_tmp/mis_sudokus.txt";
+    remove(file);
+
+    const char *s =
+        "530070000600195000098000060"
+        "800060003400803001700020006"
+        "060000280000419005000080079";
+    uint8_t given[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) given[i] = (uint8_t)(s[i] - '0');
+
+    SK_PuzzleList list;
+    memset(&list, 0, sizeof(list));
+    SK_Difficulty diff = SK_DIFF_EASY;
+    bool uniq = false;
+    char title[48] = "", path[128] = "", err[96] = "";
+
+    int rc = sk_loader_save_custom(dir, given, &list, &diff, &uniq,
+                                   title, sizeof(title), path, sizeof(path), err, sizeof(err));
+    CHECK(rc == 1);
+    CHECK(uniq);
+    CHECK(strcmp(title, "Mi Sudoku #1") == 0);
+
+    CHECK(sk_loader_scan_dir(dir, &list) == 1);
+    CHECK(list.count == 1);
+    CHECK(strcmp(list.items[0].title, "Mi Sudoku #1") == 0);
+    CHECK(memcmp(list.items[0].given, given, SK_CELLS) == 0);
+
+    /* Duplicate must be rejected cleanly */
+    int rc_dup = sk_loader_save_custom(dir, given, &list, &diff, &uniq,
+                                       title, sizeof(title), path, sizeof(path), err, sizeof(err));
+    CHECK(rc_dup == 0);
+    remove(file);
+    printf("[PASS] test_save_custom_roundtrip\n");
+}
+
 int main(void) {
     test_solver_and_uniqueness();
     test_generator_all_difficulties();
     test_notes_undo_hint_and_victory();
     test_custom_loader_formats();
     test_incremental_solver_job();
+    test_save_custom_roundtrip();
     printf("ALL TESTS PASSED\n");
     return 0;
 }
