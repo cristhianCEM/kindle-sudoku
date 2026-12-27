@@ -31,16 +31,15 @@ Este proyecto reutiliza el mismo ecosistema nativo ya probado en `kindle-space-i
   - **Difícil** (~27–31 pistas, pares y bloqueos)
   - **Experto** (~23–27 pistas, avanzado)
   - Simetría rotacional de 180° en la mayoría de los tableros.
-- **Puzzles personalizados (fuera de `documents/` para que NO salgan como libros)**:
-  - Guarda y lee archivos `.txt`, `.sdm` o `.sdk` en **`/mnt/us/sudokus/`** (raíz del Kindle, igual que una carpeta `roms/`).
-  - Formatos aceptados:
-    1. Una línea de 81 caracteres (`0` o `.` para casilla vacía) + opcional `| Título`.
-    2. Cuadrículas de 9 líneas (acepta espacios, `|`, `-`, `+`).
-    3. Formato `.sdk` con cabecera `#D Título`.
-  - Valida conflictos y solubilidad automáticamente, muestra dificultad estimada y marca `[✓]` los resueltos.
-- **Creador de Sudokus integrado**:
-  - Toca **`+ CREAR SUDOKU`** desde el menú principal o dentro de **`MIS PUZZLES`**.
-  - Introduce tus pistas en la cuadrícula `9×9`, valida conflictos/unicidad/dificultad en vivo y guarda directamente en `/mnt/us/sudokus/mis_sudokus.txt`.
+- **Gestor de carpetas y archivos (carga bajo demanda)**:
+  - Organiza tus puzzles en carpetas dentro de **`/mnt/us/sudokus/`** (fuera de `documents/`, así no aparecen como libros en la Biblioteca).
+  - La app **solo** lee la carpeta o el archivo que abres, así puedes guardar cientos de archivos sin ralentizar el inicio.
+  - Botones **`+ CARPETA`**, **`+ ARCHIVO`** y **`+ SUDOKU`** con **teclado táctil en pantalla**.
+  - Menú **`•••`** en cada carpeta, archivo o puzzle para **abrir, editar en tablero, renombrar, mover o eliminar** (con confirmación y conteo de elementos en carpetas).
+  - Formatos aceptados (`.txt`, `.sdm`, `.sdk`): líneas de 81 caracteres (`0`/`.`) con `| Título`, cuadrículas de 9 líneas y cabeceras `.sdk` (`#D`).
+- **Creador y editor de Sudokus integrado**:
+  - Toca **`+ CREAR SUDOKU`** desde el menú principal, desde **`MIS SUDOKUS`**, o **`EDITAR`** en cualquier puzzle existente.
+  - Permite asignar título, detectar conflictos en vivo, validar unicidad/dificultad y guardar directamente en el archivo elegido o en `/mnt/us/sudokus/mis_sudokus.txt`.
 - **Deshacer agrupado (Undo)** de hasta 512 acciones: si colocar un número borró notas vecinas automáticamente, **DESH.** restaura tanto la casilla como las notas en un solo toque.
 - **Auto-guardado atómico** en `/mnt/us/sudokus/.kindle_sudoku_save` (partida en curso, notas, cronómetro, opciones y puzzles resueltos).
 - **Modos de refresco e-ink**: `GL16` (papel suave de 16 grises, por defecto), `DU4` (4 grises rápido) y `DU` (B/N ultrarrápido con patrones punteados).
