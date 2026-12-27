@@ -713,6 +713,15 @@ void sk_draw_icon(SK_Canvas *c, SK_Icon icon, int x, int y, int size, uint8_t gr
             sk_line_aa(c, x + s * 0.22f, cy, x + s * 0.48f, y + s * 0.76f, w * 1.15f, gray);
             break;
 
+        case SK_ICON_SOLVE:
+            /* Crisp wand / double-lightning solve emblem */
+            sk_line_aa(c, x + s * 0.56f, y + s * 0.14f, x + s * 0.28f, y + s * 0.54f, w * 1.05f, gray);
+            sk_line_aa(c, x + s * 0.28f, y + s * 0.54f, x + s * 0.58f, y + s * 0.54f, w * 1.05f, gray);
+            sk_line_aa(c, x + s * 0.58f, y + s * 0.54f, x + s * 0.42f, y + s * 0.88f, w * 1.05f, gray);
+            sk_line_aa(c, x + s * 0.74f, y + s * 0.26f, x + s * 0.86f, y + s * 0.26f, w * 0.75f, gray);
+            sk_line_aa(c, x + s * 0.80f, y + s * 0.20f, x + s * 0.80f, y + s * 0.32f, w * 0.75f, gray);
+            break;
+
         default:
             break;
     }

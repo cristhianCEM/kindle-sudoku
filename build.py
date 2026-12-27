@@ -161,6 +161,8 @@ def run_tests() -> None:
         ("1072x1448", "options", "options"),
         ("1072x1448", "victory", "victory"),
         ("1072x1448", "conflict", "conflict"),
+        ("1072x1448", "solve_confirm", "solve_confirm"),
+        ("1072x1448", "solving", "solving"),
         ("1072x1448", "du_mode", "du_mode"),
         ("1236x1648", "pw5_game", "game_notes"),
         ("600x800",   "basic_game", "game_notes"),

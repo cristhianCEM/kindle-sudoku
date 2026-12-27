@@ -78,6 +78,22 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         sk_game_select(g, 2);
         sk_game_input_digit(g, 5); /* Conflicts with row 0 col 0 (5) */
         sk_ui_set_status(ui, "Conflicto detectado en fila 1 (dígito 5 duplicado)");
+    } else if (strcmp(scene, "solve_confirm") == 0) {
+        ui->screen = SK_SCREEN_GAME;
+        sk_game_fill_auto_notes(g);
+        ui->confirm_solve = true;
+    } else if (strcmp(scene, "solving") == 0) {
+        SK_SolverJob job;
+        ui->screen = SK_SCREEN_GAME;
+        sk_game_fill_auto_notes(g);
+        sk_solve_job_start(&job, g);
+        for (int s = 0; s < 10 && job.phase != SK_SOLVE_DONE && job.phase != SK_SOLVE_FAILED; s++) {
+            sk_solve_job_step(&job, g, 3000);
+        }
+        ui->solving = true;
+        ui->solve_pct = job.progress_pct;
+        snprintf(ui->solve_text, sizeof(ui->solve_text), "%s", job.status_text);
+        sk_ui_set_status(ui, "Resolviendo sin bloquear · toca CANCELAR para detener");
     } else if (strcmp(scene, "du_mode") == 0) {
         ui->screen = SK_SCREEN_GAME;
         g->opts.refresh_mode = 0; /* DU 1-bit preview */
@@ -202,11 +218,18 @@ int main(int argc, char **argv) {
     sk_ui_render(&canvas, &ui, &game, &puzzles);
     present_canvas(&canvas, &game, true);
 
+    SK_SolverJob solver;
+    memset(&solver, 0, sizeof(solver));
     uint64_t last_sec_us = sk_now_us();
+    uint64_t last_solve_ui_us = 0;
     bool running = true;
 
     while (running) {
-        sk_input_wait(250);
+        int wait_ms = 250;
+        if (ui.solving) {
+            wait_ms = (solver.phase == SK_SOLVE_FILLING) ? 140 : 0;
+        }
+        sk_input_wait(wait_ms);
         SK_InputState in;
         sk_input_poll(&in);
 
@@ -214,13 +237,13 @@ int main(int argc, char **argv) {
         uint64_t now = sk_now_us();
 
         bool timer_ticked = false;
-        if (ui.screen == SK_SCREEN_GAME && game.active && !game.won) {
+        if (ui.screen == SK_SCREEN_GAME && game.active && !game.won && !game.auto_solved) {
             if (now - last_sec_us >= 1000000ULL) {
                 int delta = (int)((now - last_sec_us) / 1000000ULL);
                 if (delta > 10) delta = 1;
                 game.elapsed_sec += delta;
                 last_sec_us = now;
-                if (game.opts.show_timer) timer_ticked = true;
+                if (game.opts.show_timer && !ui.solving) timer_ticked = true;
             }
         } else {
             last_sec_us = now;
@@ -228,8 +251,35 @@ int main(int argc, char **argv) {
 
         switch (act) {
             case SK_ACT_QUIT:
+                if (ui.solving) sk_solve_job_cancel(&solver, &game);
                 sk_save_game(&game, save_path);
                 running = false;
+                break;
+
+            case SK_ACT_START_SOLVE:
+                sk_solve_job_start(&solver, &game);
+                if (solver.phase == SK_SOLVE_FAILED) {
+                    ui.solving = false;
+                    sk_ui_set_status(&ui, solver.status_text);
+                    sk_ui_render(&canvas, &ui, &game, &puzzles);
+                    present_canvas(&canvas, &game, true);
+                } else {
+                    ui.solving = true;
+                    ui.solve_pct = solver.progress_pct;
+                    snprintf(ui.solve_text, sizeof(ui.solve_text), "%s", solver.status_text);
+                    sk_ui_set_status(&ui, "Solucionando... toca CANCELAR para detener");
+                    last_solve_ui_us = 0;
+                    sk_ui_render(&canvas, &ui, &game, &puzzles);
+                    present_canvas(&canvas, &game, true);
+                }
+                break;
+
+            case SK_ACT_CANCEL_SOLVE:
+                sk_solve_job_cancel(&solver, &game);
+                ui.solving = false;
+                sk_ui_set_status(&ui, "Solución cancelada · tablero restaurado");
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
                 break;
 
             case SK_ACT_SAVE:
@@ -304,7 +354,34 @@ int main(int argc, char **argv) {
 
             case SK_ACT_NONE:
             default:
-                if (timer_ticked) {
+                if (ui.solving && act != SK_ACT_CANCEL_SOLVE && running) {
+                    sk_solve_job_step(&solver, &game, 3500);
+                    ui.solve_pct = solver.progress_pct;
+                    snprintf(ui.solve_text, sizeof(ui.solve_text), "%s", solver.status_text);
+
+                    if (solver.phase == SK_SOLVE_DONE || solver.phase == SK_SOLVE_FAILED) {
+                        ui.solving = false;
+                        sk_ui_set_status(&ui, solver.status_text);
+                        sk_save_game(&game, save_path);
+                        sk_ui_render(&canvas, &ui, &game, &puzzles);
+                        present_canvas(&canvas, &game, true);
+                    } else if (solver.phase == SK_SOLVE_FILLING ||
+                               (now - last_solve_ui_us) >= 180000ULL) {
+                        /* Refresh only changed cells + progress bar without full-screen flash */
+                        last_solve_ui_us = now;
+                        sk_ui_render(&canvas, &ui, &game, &puzzles);
+                        SK_Rect rects[SK_MAX_DIRTY_RECTS];
+                        int n = sk_canvas_diff(&canvas, rects, SK_MAX_DIRTY_RECTS);
+                        if (n > 0) {
+                            for (int i = 0; i < n; i++) {
+                                sk_fb_blit_gray(canvas.curr, canvas.w, canvas.h, canvas.w,
+                                                rects[i].x, rects[i].y, rects[i].w, rects[i].h);
+                            }
+                            SK_RefreshMode m = (game.opts.refresh_mode == 0) ? SK_REFRESH_DU : SK_REFRESH_DU4;
+                            sk_fb_refresh(rects, n, m, false);
+                        }
+                    }
+                } else if (timer_ticked) {
                     /* Dirty-only refresh updates solely the tiny timer pill in the header */
                     sk_ui_render(&canvas, &ui, &game, &puzzles);
                     SK_Rect rects[SK_MAX_DIRTY_RECTS];

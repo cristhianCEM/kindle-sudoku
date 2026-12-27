@@ -59,6 +59,7 @@ typedef struct {
 typedef struct {
     bool active;
     bool won;
+    bool auto_solved;
     bool is_custom;
     SK_Difficulty difficulty;
     char title[48];
@@ -125,6 +126,57 @@ int  sk_game_digit_count(const SK_Game *g, int digit);
 bool sk_game_digit_complete(const SK_Game *g, int digit);
 bool sk_game_is_solved_hash(const SK_Game *g, uint64_t hash);
 void sk_game_mark_solved_hash(SK_Game *g, uint64_t hash);
+
+/* Non-blocking incremental solver job (never freezes UI, supports live % & cancel) */
+typedef enum {
+    SK_SOLVE_IDLE = 0,
+    SK_SOLVE_LOGIC,
+    SK_SOLVE_SEARCH,
+    SK_SOLVE_FILLING,
+    SK_SOLVE_DONE,
+    SK_SOLVE_FAILED
+} SK_SolvePhase;
+
+typedef struct {
+    uint8_t cell;
+    uint8_t tried;
+    uint16_t mask;
+} SK_SolveFrame;
+
+typedef struct {
+    SK_SolvePhase phase;
+    bool used_fallback;
+    bool needed_search;
+
+    uint8_t backup_board[SK_CELLS];
+    uint16_t backup_notes[SK_CELLS];
+    int backup_selected;
+
+    uint8_t work[SK_CELLS];
+    uint16_t rm[9], cm[9], bm[9];
+    uint8_t target_sol[SK_CELLS];
+
+    SK_SolveFrame stack[SK_CELLS];
+    int depth;
+    int max_depth_seen;
+    int initial_empties;
+    uint64_t nodes_explored;
+    uint64_t max_nodes;
+
+    uint8_t fill_order[SK_CELLS];
+    int fill_total;
+    int fill_idx;
+    int fill_batch;
+
+    int progress_pct;
+    char status_text[72];
+} SK_SolverJob;
+
+void sk_solve_job_start(SK_SolverJob *job, const SK_Game *g);
+/* Executes one bounded slice (~node_budget search nodes or one fill batch).
+ * Returns true when state/UI changed and should be redrawn. */
+bool sk_solve_job_step(SK_SolverJob *job, SK_Game *g, int node_budget);
+void sk_solve_job_cancel(SK_SolverJob *job, SK_Game *g);
 
 #ifdef __cplusplus
 }

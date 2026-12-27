@@ -63,12 +63,12 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     l->board = (SK_Rect){ bx, by, board_px, board_px };
 
     int tb_y = h - pad_y - footer_h - gap - numpad_h - gap - toolbar_h;
-    int tb_gap = sc(10, 1072, w);
-    if (tb_gap < 6) tb_gap = 6;
-    int tb_w = (board_px - 5 * tb_gap) / 6;
-    for (int i = 0; i < 6; i++) {
+    int tb_gap = sc(8, 1072, w);
+    if (tb_gap < 4) tb_gap = 4;
+    int tb_w = (board_px - 6 * tb_gap) / 7;
+    for (int i = 0; i < 7; i++) {
         int x = bx + i * (tb_w + tb_gap);
-        int ww = (i == 5) ? (bx + board_px - x) : tb_w;
+        int ww = (i == 6) ? (bx + board_px - x) : tb_w;
         l->toolbar[i] = (SK_Rect){ x, tb_y, ww, toolbar_h };
     }
 
@@ -81,6 +81,35 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
         int ww = (i == 8) ? (bx + board_px - x) : np_w;
         l->numpad[i] = (SK_Rect){ x, np_y, ww, numpad_h };
     }
+
+    /* Solving progress panel occupies the numpad area so the board stays 100% visible */
+    l->solve_panel = (SK_Rect){ bx, np_y, board_px, numpad_h };
+    int sp_pad = sc(22, 1072, w);
+    int cancel_w = sc(196, 1072, w);
+    int cancel_h = (numpad_h * 64) / 100;
+    l->solve_cancel = (SK_Rect){
+        bx + board_px - sp_pad - cancel_w,
+        np_y + (numpad_h - cancel_h) / 2,
+        cancel_w, cancel_h
+    };
+    int bar_w = l->solve_cancel.x - (bx + sp_pad) - sc(24, 1072, w);
+    int bar_h = sc(30, 1448, h);
+    if (bar_h < 16) bar_h = 16;
+    l->solve_bar = (SK_Rect){ bx + sp_pad, np_y + numpad_h - sp_pad - bar_h, bar_w, bar_h };
+
+    /* Solve confirmation modal card */
+    int scw = (w * 80) / 100;
+    int sch = sc(380, 1448, h);
+    int scx = (w - scw) / 2;
+    int scy = (h - sch) / 2;
+    int scpad = sc(36, 1072, w);
+    int scbh = sc(86, 1448, h);
+    int scbgap = sc(18, 1072, w);
+    int scbw = (scw - scpad * 2 - scbgap) / 2;
+    l->sc_card = (SK_Rect){ scx, scy, scw, sch };
+    l->sc_cancel  = (SK_Rect){ scx + scpad, scy + sch - scpad - scbh, scbw, scbh };
+    l->sc_confirm = (SK_Rect){ scx + scpad + scbw + scbgap, scy + sch - scpad - scbh,
+                               scw - scpad * 2 - scbw - scbgap, scbh };
 
     l->footer = (SK_Rect){ bx, np_y + numpad_h + gap, board_px, footer_h };
 
@@ -139,7 +168,8 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     int uw = (inner_w - ogap) / 2;
     l->o_clear_notes  = (SK_Rect){ pad_x, util_y, uw, util_h };
     l->o_restart      = (SK_Rect){ pad_x + uw + ogap, util_y, inner_w - uw - ogap, util_h };
-    l->o_clean_screen = (SK_Rect){ pad_x, util_y + util_h + ogap + 4, inner_w, util_h };
+    l->o_solve        = (SK_Rect){ pad_x, util_y + util_h + ogap + 4, uw, util_h };
+    l->o_clean_screen = (SK_Rect){ pad_x + uw + ogap, util_y + util_h + ogap + 4, inner_w - uw - ogap, util_h };
 
     /* ---- Victory Card ---- */
     int vw = (w * 82) / 100;
@@ -197,7 +227,9 @@ static void draw_header(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
     /* Subtitle stats */
     char stats[96];
     int filled = sk_count_filled(g->board);
-    if (g->notes_mode) {
+    if (g->auto_solved) {
+        snprintf(stats, sizeof(stats), "%d/81  ·  SOLUCIONADO AUTOMÁTICAMENTE", filled);
+    } else if (g->notes_mode) {
         snprintf(stats, sizeof(stats), "%d/81  ·  PISTAS: %d  ·  MODO NOTAS ACTIVO", filled, g->hints_used);
     } else if (g->opts.error_mode == SK_ERR_SOLUTION) {
         snprintf(stats, sizeof(stats), "%d/81  ·  PISTAS: %d  ·  ERRORES: %d",
@@ -429,27 +461,27 @@ static void draw_board(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
     }
 }
 
-static void draw_toolbar(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
-    static const SK_Icon icons[6] = {
+static void draw_toolbar(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, bool solving) {
+    static const SK_Icon icons[7] = {
         SK_ICON_UNDO, SK_ICON_ERASE, SK_ICON_PENCIL,
-        SK_ICON_AUTO, SK_ICON_HINT, SK_ICON_CLEAR
+        SK_ICON_AUTO, SK_ICON_HINT, SK_ICON_SOLVE, SK_ICON_CLEAR
     };
-    static const char *labels[6] = {
-        "DESH.", "BORRAR", "NOTAS", "AUTO", "PISTA", "LIMPIAR"
+    static const char *labels[7] = {
+        "DESH.", "BORRAR", "NOTAS", "AUTO", "PISTA", "RESOLV.", "LIMPIAR"
     };
-    static const char *short_labels[6] = {
-        "DESH", "BORR", "NOTA", "AUTO", "PIST", "LIMP"
+    static const char *short_labels[7] = {
+        "DESH", "BORR", "NOTA", "AUTO", "PIST", "SOLV", "LIMP"
     };
-    bool use_short = (l->w < 700);
-    int icon_sz = sc(30, 1448, l->h);
-    int txt_h = sc(18, 1448, l->h);
+    bool use_short = (l->w < 740);
+    int icon_sz = sc(28, 1448, l->h);
+    int txt_h = sc(17, 1448, l->h);
     if (txt_h < 11) txt_h = 11;
     int rad = sc(14, 1448, l->h);
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         SK_Rect r = l->toolbar[i];
-        bool active = (i == 2 && g->notes_mode);
-        bool disabled = (i == 0 && g->undo_len <= 0);
+        bool active = (i == 2 && g->notes_mode && !solving) || (i == 5 && solving);
+        bool disabled = (solving && i != 5) || (!solving && i == 0 && g->undo_len <= 0);
 
         uint8_t bg = active ? 0x11 : (disabled ? 0xF5 : 0xFF);
         uint8_t border = active ? 0x00 : (disabled ? 0xBB : 0x44);
@@ -466,12 +498,89 @@ static void draw_toolbar(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
         sk_text_draw_aligned(c, r.x, iy + icon_sz + sc(4, 1448, l->h), r.w, txt_h + 2,
                              lbl, txt_h, active || i == 2, fg, SK_ALIGN_CENTER);
 
-        if (i == 2 && g->notes_mode) {
-            /* Subtle "ON" pill dot in top-right corner */
+        if (i == 2 && g->notes_mode && !solving) {
             int dr = sc(6, 1448, l->h);
             sk_fill_circle(c, r.x + r.w - dr - sc(10, 1072, l->w), r.y + dr + sc(8, 1448, l->h), dr, 0xFF);
         }
     }
+}
+
+static void draw_solve_panel(SK_Canvas *c, const SK_Layout *l, const SK_UI *ui, const SK_Game *g) {
+    SK_Rect p = l->solve_panel;
+    int rad = sc(16, 1448, l->h);
+    bool du_mode = (g->opts.refresh_mode == 0);
+    sk_fill_round_rect(c, p.x, p.y, p.w, p.h, rad, du_mode ? 0xFF : 0xF5);
+    sk_round_rect_outline(c, p.x, p.y, p.w, p.h, rad, 3, 0x11);
+
+    int pct = ui->solve_pct;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+
+    /* Status line + bold percentage above bar */
+    int top_y = p.y + sc(22, 1448, l->h);
+    int pct_h = sc(38, 1448, l->h);
+    int msg_h = sc(23, 1448, l->h);
+    char pbuf[16];
+    snprintf(pbuf, sizeof(pbuf), "%d%%", pct);
+
+    int pct_w = sk_text_width("100%", pct_h, true) + sc(8, 1072, l->w);
+    sk_text_draw_aligned(c, l->solve_bar.x, top_y, l->solve_bar.w - pct_w, pct_h,
+                         ui->solve_text[0] ? ui->solve_text : "Solucionando puzzle...",
+                         msg_h, false, 0x22, SK_ALIGN_LEFT);
+    sk_text_draw_aligned(c, l->solve_bar.x + l->solve_bar.w - pct_w, top_y, pct_w, pct_h,
+                         pbuf, pct_h, true, 0x00, SK_ALIGN_RIGHT);
+
+    /* Crisp rounded progress bar */
+    SK_Rect b = l->solve_bar;
+    int brad = b.h / 2;
+    sk_fill_round_rect(c, b.x, b.y, b.w, b.h, brad, 0xFF);
+    sk_round_rect_outline(c, b.x, b.y, b.w, b.h, brad, 2, 0x11);
+    int fill_pad = 3;
+    int inner_w = b.w - fill_pad * 2;
+    int fill_w = (inner_w * pct) / 100;
+    if (pct > 0 && fill_w < b.h - fill_pad * 2) fill_w = b.h - fill_pad * 2;
+    if (fill_w > inner_w) fill_w = inner_w;
+    if (fill_w > 0) {
+        sk_fill_round_rect(c, b.x + fill_pad, b.y + fill_pad,
+                           fill_w, b.h - fill_pad * 2, (b.h - fill_pad * 2) / 2, 0x11);
+    }
+
+    /* Prominent CANCELAR button */
+    SK_Rect cb = l->solve_cancel;
+    sk_fill_round_rect(c, cb.x, cb.y, cb.w, cb.h, sc(14, 1448, l->h), 0xFF);
+    sk_round_rect_outline(c, cb.x, cb.y, cb.w, cb.h, sc(14, 1448, l->h), 3, 0x11);
+    sk_text_draw_aligned(c, cb.x, cb.y, cb.w, cb.h, "CANCELAR",
+                         sc(25, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+}
+
+static void draw_solve_confirm(SK_Canvas *c, const SK_Layout *l) {
+    sk_fill_dots(c, 0, 0, l->w, l->h, 6, 2, 0x88);
+    SK_Rect card = l->sc_card;
+    int rad = sc(22, 1448, l->h);
+    sk_fill_round_rect(c, card.x + 8, card.y + 8, card.w, card.h, rad, 0x33);
+    sk_fill_round_rect(c, card.x, card.y, card.w, card.h, rad, 0xFF);
+    sk_round_rect_outline(c, card.x, card.y, card.w, card.h, rad, 4, 0x00);
+
+    sk_text_draw_aligned(c, card.x, card.y + sc(42, 1448, l->h), card.w, sc(48, 1448, l->h),
+                         "¿RESOLVER ESTE PUZZLE?", sc(36, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+    sk_text_draw_aligned(c, card.x + sc(28, 1072, l->w), card.y + sc(108, 1448, l->h),
+                         card.w - sc(56, 1072, l->w), sc(36, 1448, l->h),
+                         "Rellenará las casillas paso a paso mostrando su progreso.",
+                         sc(24, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
+    sk_text_draw_aligned(c, card.x + sc(28, 1072, l->w), card.y + sc(148, 1448, l->h),
+                         card.w - sc(56, 1072, l->w), sc(34, 1448, l->h),
+                         "Al terminar podrás revertirlo con DESH. o cancelar antes.",
+                         sc(22, 1448, l->h), false, 0x55, SK_ALIGN_CENTER);
+
+    int brad = sc(14, 1448, l->h);
+    sk_fill_round_rect(c, l->sc_cancel.x, l->sc_cancel.y, l->sc_cancel.w, l->sc_cancel.h, brad, 0xFF);
+    sk_round_rect_outline(c, l->sc_cancel.x, l->sc_cancel.y, l->sc_cancel.w, l->sc_cancel.h, brad, 2, 0x22);
+    sk_text_draw_aligned(c, l->sc_cancel.x, l->sc_cancel.y, l->sc_cancel.w, l->sc_cancel.h,
+                         "CANCELAR", sc(26, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+
+    sk_fill_round_rect(c, l->sc_confirm.x, l->sc_confirm.y, l->sc_confirm.w, l->sc_confirm.h, brad, 0x11);
+    sk_text_draw_aligned(c, l->sc_confirm.x, l->sc_confirm.y, l->sc_confirm.w, l->sc_confirm.h,
+                         "RESOLVER", sc(26, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
 }
 
 static void draw_numpad(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
@@ -807,7 +916,8 @@ static void draw_options(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
 
     draw_nav_button(c, l->o_clear_notes, SK_ICON_ERASE, "BORRAR NOTAS", g->active, l->h);
     draw_nav_button(c, l->o_restart, SK_ICON_UNDO, "REINICIAR", g->active, l->h);
-    draw_nav_button(c, l->o_clean_screen, SK_ICON_CLEAR, "LIMPIAR PANTALLA (GC16)", true, l->h);
+    draw_nav_button(c, l->o_solve, SK_ICON_SOLVE, "SOLUCIONAR", g->active && !g->won, l->h);
+    draw_nav_button(c, l->o_clean_screen, SK_ICON_CLEAR, "LIMPIAR (GC16)", true, l->h);
 }
 
 /* ---------- Victory Modal ---------- */
@@ -817,7 +927,7 @@ static void draw_victory(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
     sk_clear(c, 0xFF);
     draw_header(c, l, g);
     draw_board(c, l, g);
-    draw_toolbar(c, l, g);
+    draw_toolbar(c, l, g, false);
     draw_numpad(c, l, g);
     sk_fill_dots(c, 0, 0, l->w, l->h, 6, 2, 0x88);
 
@@ -896,9 +1006,11 @@ void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_Puzz
             sk_clear(c, 0xFF);
             draw_header(c, &ui->lay, g);
             draw_board(c, &ui->lay, g);
-            draw_toolbar(c, &ui->lay, g);
-            draw_numpad(c, &ui->lay, g);
+            draw_toolbar(c, &ui->lay, g, ui->solving);
+            if (ui->solving) draw_solve_panel(c, &ui->lay, ui, g);
+            else             draw_numpad(c, &ui->lay, g);
             draw_footer(c, &ui->lay, ui, g);
+            if (ui->confirm_solve) draw_solve_confirm(c, &ui->lay);
             break;
     }
 
@@ -1023,6 +1135,11 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
             sk_ui_set_status(ui, "Puzzle reiniciado");
             return SK_ACT_FORCE_CLEAR;
         }
+        if (g->active && !g->won && hit(l->o_solve, x, y)) {
+            ui->screen = SK_SCREEN_GAME;
+            ui->confirm_solve = true;
+            return SK_ACT_FORCE_CLEAR;
+        }
         if (hit(l->o_clean_screen, x, y)) {
             return SK_ACT_FORCE_CLEAR;
         }
@@ -1047,6 +1164,25 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
     }
 
     /* ---- SK_SCREEN_GAME ---- */
+    if (ui->solving) {
+        if (hit(l->solve_cancel, x, y) || hit(l->toolbar[5], x, y)) {
+            return SK_ACT_CANCEL_SOLVE;
+        }
+        return SK_ACT_NONE;
+    }
+
+    if (ui->confirm_solve) {
+        if (hit(l->sc_confirm, x, y)) {
+            ui->confirm_solve = false;
+            return SK_ACT_START_SOLVE;
+        }
+        if (hit(l->sc_cancel, x, y) || !hit(l->sc_card, x, y)) {
+            ui->confirm_solve = false;
+            return SK_ACT_FORCE_CLEAR;
+        }
+        return SK_ACT_NONE;
+    }
+
     if (hit(l->btn_menu, x, y)) {
         ui->screen = SK_SCREEN_TITLE;
         return SK_ACT_SAVE;
@@ -1062,7 +1198,7 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
         }
     }
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         if (!hit(l->toolbar[i], x, y)) continue;
         switch (i) {
             case 0:
@@ -1105,6 +1241,10 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
                 return SK_ACT_NONE;
             }
             case 5:
+                if (g->won) return SK_ACT_NONE;
+                ui->confirm_solve = true;
+                return SK_ACT_REDRAW;
+            case 6:
                 sk_ui_set_status(ui, "Pantalla limpiada");
                 return SK_ACT_FORCE_CLEAR;
         }
@@ -1137,11 +1277,16 @@ SK_Action sk_ui_handle_input(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl,
         return SK_ACT_QUIT;
     }
     if (in->keys_pressed & SK_KEY_BACK) {
+        if (ui->solving) return SK_ACT_CANCEL_SOLVE;
+        if (ui->confirm_solve) {
+            ui->confirm_solve = false;
+            return SK_ACT_FORCE_CLEAR;
+        }
         if (ui->screen == SK_SCREEN_TITLE) return SK_ACT_QUIT;
         ui->screen = SK_SCREEN_TITLE;
         return SK_ACT_FORCE_CLEAR;
     }
-    if (ui->screen == SK_SCREEN_GAME && in->keys_pressed) {
+    if (ui->screen == SK_SCREEN_GAME && !ui->solving && !ui->confirm_solve && in->keys_pressed) {
         int r = g->selected / 9, c = g->selected % 9;
         bool moved = false;
         if (in->keys_pressed & SK_KEY_UP)    { r = (r + 8) % 9; moved = true; }

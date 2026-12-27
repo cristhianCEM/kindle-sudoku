@@ -30,6 +30,8 @@ typedef enum {
     SK_ACT_RELOAD_CUSTOM,
     SK_ACT_SAVE,
     SK_ACT_FLIP_180,
+    SK_ACT_START_SOLVE,
+    SK_ACT_CANCEL_SOLVE,
     SK_ACT_QUIT
 } SK_Action;
 
@@ -43,9 +45,19 @@ typedef struct {
     SK_Rect board;
     int cell_sz;
 
-    SK_Rect toolbar[6];   /* DESH, BORRAR, NOTAS, AUTO, PISTA, LIMPIAR */
+    SK_Rect toolbar[7];   /* DESH, BORRAR, NOTAS, AUTO, PISTA, SOLUC., LIMPIAR */
     SK_Rect numpad[9];    /* 1..9 */
     SK_Rect footer;
+
+    /* Solve progress panel (occupies numpad region during non-blocking solve) */
+    SK_Rect solve_panel;
+    SK_Rect solve_bar;
+    SK_Rect solve_cancel;
+
+    /* Solve confirmation modal */
+    SK_Rect sc_card;
+    SK_Rect sc_cancel;
+    SK_Rect sc_confirm;
 
     /* Title screen hit rects */
     SK_Rect t_continue;
@@ -67,6 +79,7 @@ typedef struct {
     SK_Rect o_rows[7];
     SK_Rect o_clear_notes;
     SK_Rect o_restart;
+    SK_Rect o_solve;
     SK_Rect o_clean_screen;
 
     /* Victory hit rects */
@@ -81,9 +94,13 @@ typedef struct {
     int puzzle_page;
     SK_Difficulty pending_diff;
     int pending_custom_idx;
-    char status_msg[64];
+    char status_msg[96];
     bool status_dirty;
     bool busy_generating;
+    bool confirm_solve;
+    bool solving;
+    int solve_pct;
+    char solve_text[72];
 } SK_UI;
 
 void sk_ui_init(SK_UI *ui, int w, int h);

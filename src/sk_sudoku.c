@@ -627,6 +627,7 @@ bool sk_game_start_puzzle(SK_Game *g, const uint8_t given[SK_CELLS],
 
     g->active = true;
     g->won = false;
+    g->auto_solved = false;
     g->is_custom = is_custom;
     g->difficulty = diff;
     g->puzzle_hash = sk_puzzle_hash(given);
@@ -669,6 +670,7 @@ void sk_game_restart(SK_Game *g) {
     memcpy(g->board, g->given, SK_CELLS);
     memset(g->notes, 0, sizeof(g->notes));
     g->won = false;
+    g->auto_solved = false;
     g->elapsed_sec = 0;
     g->hints_used = 0;
     g->mistakes_count = 0;
@@ -752,6 +754,7 @@ bool sk_game_erase(SK_Game *g) {
     push_undo(g, idx, g->board[idx], 0, g->notes[idx], 0, gid);
     g->board[idx] = 0;
     g->notes[idx] = 0;
+    g->auto_solved = false;
     g->moves_since_clean++;
     return true;
 }
@@ -765,6 +768,7 @@ bool sk_game_undo(SK_Game *g) {
         g->notes[e.cell] = e.old_notes;
     }
     g->won = false;
+    g->auto_solved = false;
     g->moves_since_clean++;
     return true;
 }
@@ -900,4 +904,475 @@ void sk_game_mark_solved_hash(SK_Game *g, uint64_t hash) {
                 (SK_MAX_SOLVED_HASHES - 1) * sizeof(uint64_t));
         g->solved_hashes[SK_MAX_SOLVED_HASHES - 1] = hash;
     }
+}
+
+/* ---------- Incremental non-blocking solver job ---------- */
+
+static void job_load_board(SK_SolverJob *job, const uint8_t src[SK_CELLS]) {
+    memcpy(job->work, src, SK_CELLS);
+    memset(job->rm, 0, sizeof(job->rm));
+    memset(job->cm, 0, sizeof(job->cm));
+    memset(job->bm, 0, sizeof(job->bm));
+    job->depth = 0;
+    job->max_depth_seen = 0;
+    job->initial_empties = 0;
+    job->fill_total = 0;
+    job->fill_idx = 0;
+
+    for (int i = 0; i < SK_CELLS; i++) {
+        uint8_t d = src[i];
+        if (d >= 1 && d <= 9) {
+            uint16_t bit = (uint16_t)(1u << d);
+            job->rm[row_of(i)] |= bit;
+            job->cm[col_of(i)] |= bit;
+            job->bm[box_of(i)] |= bit;
+        } else {
+            job->initial_empties++;
+        }
+    }
+}
+
+static void job_prepare_fill_order(SK_SolverJob *job, const SK_Game *g) {
+    /* Order empty/wrong cells by human logic (naked/hidden singles first, then remaining) */
+    uint8_t sim[SK_CELLS];
+    memcpy(sim, job->used_fallback ? g->given : g->board, SK_CELLS);
+    bool queued[SK_CELLS] = {false};
+    int n = 0;
+
+    /* First reveal any cells where player had a wrong digit (when falling back to given) */
+    if (job->used_fallback) {
+        for (int i = 0; i < SK_CELLS; i++) {
+            if (g->given[i] == 0 && g->board[i] != 0 && g->board[i] != job->target_sol[i]) {
+                job->fill_order[n++] = (uint8_t)i;
+                queued[i] = true;
+            }
+        }
+    }
+
+    uint16_t cand[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) {
+        cand[i] = (sim[i] == 0) ? sk_cell_candidates(sim, i) : 0;
+    }
+
+    bool progress = true;
+    while (progress) {
+        progress = false;
+        for (int i = 0; i < SK_CELLS; i++) {
+            if (sim[i] == 0 && popcount16(cand[i]) == 1) {
+                int d = job->target_sol[i];
+                sim[i] = (uint8_t)d;
+                cand[i] = 0;
+                eliminate_peers(cand, i, d);
+                if (!queued[i] && g->board[i] != job->target_sol[i]) {
+                    job->fill_order[n++] = (uint8_t)i;
+                    queued[i] = true;
+                }
+                progress = true;
+            }
+        }
+        if (progress) continue;
+
+        for (int kind = 0; kind < 3 && !progress; kind++) {
+            for (int u = 0; u < 9 && !progress; u++) {
+                int cells[9]; unit_cells(kind, u, cells);
+                for (int d = 1; d <= 9; d++) {
+                    uint16_t bit = (uint16_t)(1u << d);
+                    int where = -1, cnt = 0;
+                    for (int k = 0; k < 9; k++) {
+                        if (cand[cells[k]] & bit) { where = cells[k]; cnt++; }
+                    }
+                    if (cnt == 1) {
+                        int td = job->target_sol[where];
+                        sim[where] = (uint8_t)td;
+                        cand[where] = 0;
+                        eliminate_peers(cand, where, td);
+                        if (!queued[where] && g->board[where] != job->target_sol[where]) {
+                            job->fill_order[n++] = (uint8_t)where;
+                            queued[where] = true;
+                        }
+                        progress = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /* Remaining cells (solved via backtracking) in reading order */
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (!queued[i] && g->board[i] != job->target_sol[i]) {
+            job->fill_order[n++] = (uint8_t)i;
+            queued[i] = true;
+        }
+    }
+
+    job->fill_total = n;
+    job->fill_idx = 0;
+    /* Pace nicely across ~14-18 visual e-ink frames (smooth & responsive) */
+    int batch = (n + 15) / 16;
+    if (batch < 2) batch = 2;
+    if (batch > 5) batch = 5;
+    job->fill_batch = batch;
+}
+
+static bool job_pick_mrv(const SK_SolverJob *job, int *out_cell, uint16_t *out_mask) {
+    int best = -1;
+    uint16_t best_mask = 0;
+    int best_cnt = 10;
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (job->work[i] != 0) continue;
+        int r = row_of(i), c = col_of(i), b = box_of(i);
+        uint16_t mask = (uint16_t)(ALL_DIGITS & ~(job->rm[r] | job->cm[c] | job->bm[b]));
+        int cnt = popcount16(mask);
+        if (cnt == 0) {
+            *out_cell = -2; /* Dead end */
+            *out_mask = 0;
+            return false;
+        }
+        if (cnt < best_cnt) {
+            best_cnt = cnt;
+            best = i;
+            best_mask = mask;
+            if (cnt == 1) break;
+        }
+    }
+    if (best < 0) {
+        *out_cell = -1; /* Solved! */
+        *out_mask = 0;
+        return true;
+    }
+    *out_cell = best;
+    *out_mask = best_mask;
+    return true;
+}
+
+static bool job_switch_to_fallback(SK_SolverJob *job, const SK_Game *g) {
+    if (job->used_fallback) return false;
+    job->used_fallback = true;
+    job->needed_search = false;
+    if (sk_has_immediate_conflict(g->given)) return false;
+    job_load_board(job, g->given);
+    job->phase = SK_SOLVE_LOGIC;
+    job->progress_pct = 5;
+    snprintf(job->status_text, sizeof(job->status_text),
+             "Corrigiendo errores · resolviendo desde pistas...");
+    return true;
+}
+
+void sk_solve_job_start(SK_SolverJob *job, const SK_Game *g) {
+    memset(job, 0, sizeof(*job));
+    if (!g || !g->active) {
+        job->phase = SK_SOLVE_IDLE;
+        return;
+    }
+    memcpy(job->backup_board, g->board, SK_CELLS);
+    memcpy(job->backup_notes, g->notes, sizeof(job->backup_notes));
+    job->backup_selected = g->selected;
+    job->max_nodes = 2500000ULL;
+
+    if (sk_has_immediate_conflict(g->board)) {
+        job->used_fallback = true;
+        if (sk_has_immediate_conflict(g->given)) {
+            job->phase = SK_SOLVE_FAILED;
+            snprintf(job->status_text, sizeof(job->status_text),
+                     "El puzzle tiene conflictos en las pistas originales");
+            return;
+        }
+        job_load_board(job, g->given);
+        snprintf(job->status_text, sizeof(job->status_text),
+                 "Conflictos detectados · resolviendo desde pistas...");
+    } else {
+        job_load_board(job, g->board);
+        snprintf(job->status_text, sizeof(job->status_text),
+                 "Analizando tablero con lógica...");
+    }
+    job->phase = SK_SOLVE_LOGIC;
+    job->progress_pct = 2;
+}
+
+static bool job_step_logic(SK_SolverJob *job) {
+    uint16_t cand[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (job->work[i] != 0) { cand[i] = 0; continue; }
+        int r = row_of(i), c = col_of(i), b = box_of(i);
+        cand[i] = (uint16_t)(ALL_DIGITS & ~(job->rm[r] | job->cm[c] | job->bm[b]));
+        if (cand[i] == 0) return false; /* Contradiction */
+    }
+
+    /* Apply all naked & hidden singles until stuck or solved */
+    for (int iter = 0; iter < 81; iter++) {
+        bool progress = false;
+        for (int i = 0; i < SK_CELLS; i++) {
+            if (job->work[i] == 0 && popcount16(cand[i]) == 1) {
+                int d = first_bit(cand[i]);
+                uint16_t bit = (uint16_t)(1u << d);
+                job->work[i] = (uint8_t)d;
+                job->rm[row_of(i)] |= bit;
+                job->cm[col_of(i)] |= bit;
+                job->bm[box_of(i)] |= bit;
+                cand[i] = 0;
+                eliminate_peers(cand, i, d);
+                progress = true;
+                break;
+            }
+        }
+        if (progress) continue;
+
+        for (int kind = 0; kind < 3 && !progress; kind++) {
+            for (int u = 0; u < 9 && !progress; u++) {
+                int cells[9]; unit_cells(kind, u, cells);
+                for (int d = 1; d <= 9; d++) {
+                    uint16_t bit = (uint16_t)(1u << d);
+                    int where = -1, cnt = 0;
+                    for (int k = 0; k < 9; k++) {
+                        if (cand[cells[k]] & bit) { where = cells[k]; cnt++; }
+                    }
+                    if (cnt == 1) {
+                        job->work[where] = (uint8_t)d;
+                        job->rm[row_of(where)] |= bit;
+                        job->cm[col_of(where)] |= bit;
+                        job->bm[box_of(where)] |= bit;
+                        cand[where] = 0;
+                        eliminate_peers(cand, where, d);
+                        progress = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!progress) break;
+    }
+
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (job->work[i] == 0) {
+            int r = row_of(i), c = col_of(i), b = box_of(i);
+            if ((ALL_DIGITS & ~(job->rm[r] | job->cm[c] | job->bm[b])) == 0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static void job_commit_undo_group(const SK_SolverJob *job, SK_Game *g) {
+    uint16_t gid = alloc_group(g);
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (g->board[i] != job->backup_board[i] || g->notes[i] != job->backup_notes[i]) {
+            push_undo(g, i, job->backup_board[i], g->board[i],
+                      job->backup_notes[i], g->notes[i], gid);
+        }
+    }
+}
+
+bool sk_solve_job_step(SK_SolverJob *job, SK_Game *g, int node_budget) {
+    if (!job || !g) return false;
+    if (node_budget < 1) node_budget = 2500;
+
+    if (job->phase == SK_SOLVE_LOGIC) {
+        if (!job_step_logic(job)) {
+            if (!job_switch_to_fallback(job, g)) {
+                job->phase = SK_SOLVE_FAILED;
+                snprintf(job->status_text, sizeof(job->status_text),
+                         "No existe solución para este tablero");
+            }
+            return true;
+        }
+
+        int cell = -1;
+        uint16_t mask = 0;
+        if (job_pick_mrv(job, &cell, &mask) && cell == -1) {
+            /* Logic alone solved it! */
+            memcpy(job->target_sol, job->work, SK_CELLS);
+            job->needed_search = false;
+            job_prepare_fill_order(job, g);
+            job->phase = SK_SOLVE_FILLING;
+            job->progress_pct = 0;
+            snprintf(job->status_text, sizeof(job->status_text),
+                     job->used_fallback ? "Corrigiendo y rellenando (0/%d)..."
+                                        : "Rellenando solución (0/%d)...",
+                     job->fill_total);
+            return true;
+        }
+
+        if (cell == -2) {
+            if (!job_switch_to_fallback(job, g)) {
+                job->phase = SK_SOLVE_FAILED;
+                snprintf(job->status_text, sizeof(job->status_text),
+                         "No existe solución para este tablero");
+            }
+            return true;
+        }
+
+        /* Seed iterative MRV backtracking stack */
+        job->needed_search = true;
+        job->depth = 1;
+        job->stack[0].cell = (uint8_t)cell;
+        job->stack[0].mask = mask;
+        job->stack[0].tried = 0;
+        job->progress_pct = 8;
+        snprintf(job->status_text, sizeof(job->status_text),
+                 "Buscando solución · 0 nodos...");
+        job->phase = SK_SOLVE_SEARCH;
+        return true;
+    }
+
+    if (job->phase == SK_SOLVE_SEARCH) {
+        int budget = node_budget;
+        while (budget-- > 0) {
+            if (job->nodes_explored >= job->max_nodes) {
+                if (!job_switch_to_fallback(job, g)) {
+                    job->phase = SK_SOLVE_FAILED;
+                    snprintf(job->status_text, sizeof(job->status_text),
+                             "Límite de búsqueda alcanzado");
+                }
+                return true;
+            }
+            if (job->depth <= 0) {
+                /* Exhausted search space: unsolvable */
+                if (!job_switch_to_fallback(job, g)) {
+                    job->phase = SK_SOLVE_FAILED;
+                    snprintf(job->status_text, sizeof(job->status_text),
+                             "No existe solución para este tablero");
+                }
+                return true;
+            }
+
+            SK_SolveFrame *f = &job->stack[job->depth - 1];
+            int idx = f->cell;
+            int r = row_of(idx), c = col_of(idx), b = box_of(idx);
+
+            /* Undo previous digit tried at this frame */
+            if (f->tried != 0) {
+                uint16_t clr = (uint16_t)~(1u << f->tried);
+                job->work[idx] = 0;
+                job->rm[r] &= clr;
+                job->cm[c] &= clr;
+                job->bm[b] &= clr;
+                f->tried = 0;
+            }
+
+            if (f->mask == 0) {
+                job->depth--;
+                continue;
+            }
+
+            int d = first_bit(f->mask);
+            uint16_t bit = (uint16_t)(1u << d);
+            f->mask &= (uint16_t)~bit;
+            f->tried = (uint8_t)d;
+
+            job->work[idx] = (uint8_t)d;
+            job->rm[r] |= bit;
+            job->cm[c] |= bit;
+            job->bm[b] |= bit;
+            job->nodes_explored++;
+            if (job->depth > job->max_depth_seen) job->max_depth_seen = job->depth;
+
+            int next_cell = -1;
+            uint16_t next_mask = 0;
+            if (!job_pick_mrv(job, &next_cell, &next_mask)) {
+                /* Dead end: next loop iteration will undo and try next candidate */
+                continue;
+            }
+            if (next_cell == -1) {
+                /* Found complete solution! */
+                memcpy(job->target_sol, job->work, SK_CELLS);
+                job_prepare_fill_order(job, g);
+                job->phase = SK_SOLVE_FILLING;
+                job->progress_pct = 50;
+                snprintf(job->status_text, sizeof(job->status_text),
+                         job->used_fallback ? "Corrigiendo y rellenando (0/%d)..."
+                                            : "Solución hallada · rellenando (0/%d)...",
+                         job->fill_total);
+                return true;
+            }
+
+            job->stack[job->depth].cell = (uint8_t)next_cell;
+            job->stack[job->depth].mask = next_mask;
+            job->stack[job->depth].tried = 0;
+            job->depth++;
+        }
+
+        /* Update smooth search progress between 8% and 49% */
+        int denom = job->initial_empties > 0 ? job->initial_empties : 1;
+        int depth_pct = (job->max_depth_seen * 30) / denom;
+        int node_pct = (int)(job->nodes_explored / 2500ULL);
+        if (node_pct > 11) node_pct = 11;
+        int pct = 8 + depth_pct + node_pct;
+        if (pct > 49) pct = 49;
+        job->progress_pct = pct;
+        snprintf(job->status_text, sizeof(job->status_text),
+                 "Buscando solución · %llu nodos", (unsigned long long)job->nodes_explored);
+        return true;
+    }
+
+    if (job->phase == SK_SOLVE_FILLING) {
+        if (job->fill_total == 0) {
+            job->progress_pct = 100;
+            g->auto_solved = true;
+            g->notes_mode = false;
+            job->phase = SK_SOLVE_DONE;
+            snprintf(job->status_text, sizeof(job->status_text), "¡El tablero ya está resuelto!");
+            return true;
+        }
+
+        int end = job->fill_idx + job->fill_batch;
+        if (end > job->fill_total) end = job->fill_total;
+
+        int last_cell = g->selected;
+        while (job->fill_idx < end) {
+            int idx = job->fill_order[job->fill_idx++];
+            int d = job->target_sol[idx];
+            g->board[idx] = (uint8_t)d;
+            g->notes[idx] = 0;
+            last_cell = idx;
+            /* Clean peer notes live while filling */
+            uint16_t bit = (uint16_t)(1u << d);
+            int r = row_of(idx), c = col_of(idx), b = box_of(idx);
+            for (int k = 0; k < SK_CELLS; k++) {
+                if (row_of(k) == r || col_of(k) == c || box_of(k) == b) {
+                    g->notes[k] &= (uint16_t)~bit;
+                }
+            }
+        }
+        g->selected = last_cell;
+        memcpy(g->solution, job->target_sol, SK_CELLS);
+
+        int pct = job->needed_search
+                  ? (50 + (job->fill_idx * 50) / job->fill_total)
+                  : ((job->fill_idx * 100) / job->fill_total);
+        if (pct > 100) pct = 100;
+        job->progress_pct = pct;
+
+        if (job->fill_idx >= job->fill_total) {
+            job_commit_undo_group(job, g);
+            g->auto_solved = true;
+            g->notes_mode = false;
+            g->moves_since_clean = 0;
+            job->phase = SK_SOLVE_DONE;
+            snprintf(job->status_text, sizeof(job->status_text),
+                     job->used_fallback
+                         ? "¡Solucionado desde pistas originales! (DESH. para revertir)"
+                         : "¡Puzzle solucionado! (100%%) · DESH. para revertir");
+        } else {
+            snprintf(job->status_text, sizeof(job->status_text),
+                     job->used_fallback ? "Corrigiendo y rellenando (%d/%d)..."
+                                        : "Rellenando solución (%d/%d)...",
+                     job->fill_idx, job->fill_total);
+        }
+        return true;
+    }
+
+    return false;
+}
+
+void sk_solve_job_cancel(SK_SolverJob *job, SK_Game *g) {
+    if (!job || !g) return;
+    if (job->phase == SK_SOLVE_LOGIC || job->phase == SK_SOLVE_SEARCH || job->phase == SK_SOLVE_FILLING) {
+        memcpy(g->board, job->backup_board, SK_CELLS);
+        memcpy(g->notes, job->backup_notes, sizeof(g->notes));
+        g->selected = job->backup_selected;
+    }
+    job->phase = SK_SOLVE_IDLE;
+    job->progress_pct = 0;
 }
