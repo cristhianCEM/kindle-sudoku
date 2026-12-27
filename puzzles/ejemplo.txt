@@ -1,0 +1,24 @@
+# Paquete de ejemplo para Kindle Sudoku
+# Coloca tus propios archivos .txt, .sdm o .sdk en /mnt/us/documents/sudoku_puzzles/
+# Formatos aceptados:
+#   1) Una línea de 81 dígitos (0 o . para casilla vacía) + opcional "| Título"
+#   2) Cuadrícula de 9 líneas (acepta espacios, |, -, +)
+#   3) Formato .sdk (con cabecera #D Título)
+
+530070000600195000098000060800060003400803001700020006060000280000419005000080079 | Clásico de Revista
+003020600900305001001806400008102900700000008006708200002609500800203009005010300 | Mañana Tranquila
+200080300060070084030500209000105408000000000402706000301007040720040060004010003 | Reto Intermedio
+000000907000420180000705026100904000050000040000507009920108000034059000507000000 | Noche de Café
+
+# Escargot (ejemplo en cuadrícula de 9 líneas)
+1 . . | . . 7 | . 9 .
+. 3 . | . 2 . | . . 8
+. . 9 | 6 . . | 5 . .
+------+-------+------
+. . 5 | 3 . . | 9 . .
+. 1 . | . 8 . | . . 2
+6 . . | . . 4 | . . .
+------+-------+------
+3 . . | . . . | . 1 .
+. 4 . | . . . | . . 7
+. . 7 | . . . | 3 . .
