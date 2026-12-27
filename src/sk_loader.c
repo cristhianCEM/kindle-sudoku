@@ -1,4 +1,5 @@
 #include "sk_loader.h"
+#include "sk_fs.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -146,6 +147,12 @@ int sk_loader_parse_text(const char *text, const char *source_name, SK_PuzzleLis
     int added_before = out_list->count;
 
     const char *cur = text;
+    /* Strip UTF-8 BOM if file was saved by Windows Notepad */
+    if ((unsigned char)cur[0] == 0xEF &&
+        (unsigned char)cur[1] == 0xBB &&
+        (unsigned char)cur[2] == 0xBF) {
+        cur += 3;
+    }
     char line[512];
     char pending_title[64] = "";
     uint8_t block[SK_CELLS];
@@ -506,12 +513,27 @@ int sk_loader_append_to_file(const char *file_path, const uint8_t given[SK_CELLS
 
     char line81[SK_CELLS + 1];
     grid_to_line81(given, line81);
+
+    /* Check whether existing file ends with a newline before appending */
+    bool needs_nl = false;
+    FILE *chk = fopen(file_path, "rb");
+    if (chk) {
+        if (fseek(chk, 0, SEEK_END) == 0 && ftell(chk) > 0) {
+            if (fseek(chk, -1, SEEK_END) == 0) {
+                int last = fgetc(chk);
+                if (last != '\n' && last != EOF) needs_nl = true;
+            }
+        }
+        fclose(chk);
+    }
+
     FILE *f = fopen(file_path, "ab");
     if (!f) {
         if (out_err && err_sz) snprintf(out_err, err_sz, "Error al abrir el archivo");
         return -1;
     }
-    int nwr = fprintf(f, "# %s (%d pistas%s)\n%s | %s\n\n",
+    int nwr = fprintf(f, "%s# %s (%d pistas%s)\n%s | %s\n\n",
+                      needs_nl ? "\n\n" : "",
                       sk_diff_label(gr.difficulty), clues,
                       (sols == 1) ? ", solución única" : ", múltiples soluciones",
                       line81, final_title);
@@ -555,12 +577,20 @@ int sk_loader_update_puzzle(const char *file_path, int index,
         if (out_err && err_sz) snprintf(out_err, err_sz, "El tablero no tiene solución");
         return 0;
     }
+    uint64_t new_hash = sk_puzzle_hash(use_grid);
+    for (int i = 0; i < list->count; i++) {
+        if (i != index && list->items[i].hash == new_hash) {
+            free(list);
+            if (out_err && err_sz) snprintf(out_err, err_sz, "Ya existe otro puzzle igual en este archivo");
+            return 0;
+        }
+    }
     SK_Grade gr = sk_grade_puzzle(use_grid);
     memcpy(list->items[index].given, use_grid, SK_CELLS);
     list->items[index].difficulty = gr.difficulty;
     list->items[index].clues = clues;
     list->items[index].unique_solution = (sols == 1);
-    list->items[index].hash = sk_puzzle_hash(use_grid);
+    list->items[index].hash = new_hash;
     if (new_title && new_title[0]) {
         snprintf(list->items[index].title, sizeof(list->items[index].title), "%s", new_title);
     }
@@ -600,7 +630,7 @@ int sk_loader_delete_puzzle(const char *file_path, int index, char *out_err, siz
 
 int sk_loader_move_puzzle(const char *src_path, int index, const char *dst_path,
                           char *out_err, size_t err_sz) {
-    if (!src_path || !dst_path || strcmp(src_path, dst_path) == 0) return 1;
+    if (!src_path || !dst_path || sk_fs_is_same_path(src_path, dst_path)) return 1;
     SK_PuzzleList *src = (SK_PuzzleList *)calloc(1, sizeof(SK_PuzzleList));
     if (!src) return -1;
     sk_loader_load_file(src_path, "custom", src);

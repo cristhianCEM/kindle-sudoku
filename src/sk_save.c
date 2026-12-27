@@ -35,7 +35,8 @@ bool sk_save_game(const SK_Game *g, const char *path) {
     memset(&blob, 0, sizeof(blob));
     blob.magic = SK_SAVE_MAGIC;
     blob.version = SK_SAVE_VERSION;
-    blob.active = g->active ? 1u : 0u;
+    /* Backwards-compatible flag: bit 0 = active, bit 1 = auto_solved */
+    blob.active = g->active ? (g->auto_solved ? 2u : 1u) : 0u;
     blob.won = g->won ? 1u : 0u;
     blob.is_custom = g->is_custom ? 1u : 0u;
     blob.difficulty = (uint8_t)g->difficulty;
@@ -53,7 +54,7 @@ bool sk_save_game(const SK_Game *g, const char *path) {
     blob.solved_count = (g->solved_count > SK_MAX_SOLVED_HASHES) ? SK_MAX_SOLVED_HASHES : g->solved_count;
     memcpy(blob.solved_hashes, g->solved_hashes, sizeof(blob.solved_hashes));
 
-    char tmp[512];
+    char tmp[520];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) return false;
@@ -82,6 +83,7 @@ bool sk_load_game(SK_Game *g, const char *path) {
     if (blob.magic != SK_SAVE_MAGIC || blob.version != SK_SAVE_VERSION) return false;
 
     g->active = (blob.active != 0);
+    g->auto_solved = (blob.active == 2u);
     g->won = (blob.won != 0);
     g->is_custom = (blob.is_custom != 0);
     g->difficulty = (blob.difficulty <= SK_DIFF_EXPERT) ? (SK_Difficulty)blob.difficulty : SK_DIFF_MEDIUM;

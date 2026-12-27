@@ -726,6 +726,7 @@ bool sk_game_input_digit(SK_Game *g, int digit) {
     uint8_t new_v = (old_v == (uint8_t)digit) ? 0 : (uint8_t)digit;
     g->board[idx] = new_v;
     g->notes[idx] = 0;
+    g->auto_solved = false;
     push_undo(g, idx, old_v, new_v, old_n, 0, gid);
 
     if (new_v != 0) {
