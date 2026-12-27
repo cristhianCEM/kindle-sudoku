@@ -26,6 +26,7 @@ EMBED_FONT_C = os.path.join(BUILD_DIR, "sk_font_data.c")
 CORE_SRCS = [
     "src/sk_gfx.c",
     "src/sk_sudoku.c",
+    "src/sk_fs.c",
     "src/sk_loader.c",
     "src/sk_save.c",
     "src/sk_ui.c",
@@ -42,6 +43,7 @@ KINDLE_SRCS = CORE_SRCS + [
 TEST_SRCS = [
     "tests/test_sudoku.c",
     "src/sk_sudoku.c",
+    "src/sk_fs.c",
     "src/sk_loader.c",
 ]
 
@@ -164,6 +166,9 @@ def run_tests() -> None:
         ("1072x1448", "solve_confirm", "solve_confirm"),
         ("1072x1448", "solving", "solving"),
         ("1072x1448", "editor", "editor"),
+        ("1072x1448", "browser_files", "browser_files"),
+        ("1072x1448", "keyboard", "keyboard"),
+        ("1072x1448", "action_menu", "action_menu"),
         ("1072x1448", "du_mode", "du_mode"),
         ("1236x1648", "pw5_game", "game_notes"),
         ("600x800",   "basic_game", "game_notes"),

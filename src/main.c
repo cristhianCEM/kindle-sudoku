@@ -3,6 +3,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "sk_fs.h"
 #include "sk_gfx.h"
 #include "sk_loader.h"
 #include "sk_platform.h"
@@ -46,11 +47,41 @@ static void present_canvas(SK_Canvas *c, const SK_Game *g, bool force_clear) {
     sk_fb_refresh(rects, n, mode_from_opt(g->opts.refresh_mode), false);
 }
 
+static void browser_refresh_dir(SK_Browser *br) {
+    sk_fs_list_dir(br->cur_dir, &br->entries);
+    int pages = (br->entries.count + 5) / 6;
+    if (pages < 1) pages = 1;
+    if (br->page >= pages) br->page = pages - 1;
+    if (br->page < 0) br->page = 0;
+}
+
+static void browser_load_open_file(SK_Browser *br, SK_PuzzleList *pl) {
+    memset(pl, 0, sizeof(*pl));
+    sk_loader_load_file(br->cur_file, br->cur_file_name, pl);
+    int pages = (pl->count + 5) / 6;
+    if (pages < 1) pages = 1;
+    if (br->page >= pages) br->page = pages - 1;
+    if (br->page < 0) br->page = 0;
+}
+
 static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
-                               const SK_PuzzleList *pl, SK_Rng *rng, const char *scene) {
+                               SK_PuzzleList *pl, SK_Rng *rng, const char *scene) {
     if (!scene || !*scene) scene = "game_notes";
 
-    /* Classic puzzle for crisp reproducible visual previews */
+    /* Load one file lazily for previews that need a classic puzzle */
+    SK_Browser *br = &ui->br;
+    browser_refresh_dir(br);
+    if (br->entries.count > 0) {
+        for (int i = 0; i < br->entries.count; i++) {
+            if (!br->entries.items[i].is_dir) {
+                sk_fs_join(br->cur_dir, br->entries.items[i].name, br->cur_file, sizeof(br->cur_file));
+                snprintf(br->cur_file_name, sizeof(br->cur_file_name), "%s", br->entries.items[i].name);
+                sk_loader_load_file(br->cur_file, br->cur_file_name, pl);
+                break;
+            }
+        }
+    }
+
     if (pl->count > 0) {
         sk_game_start_puzzle(g, pl->items[0].given, pl->items[0].difficulty,
                              pl->items[0].title, true);
@@ -63,7 +94,35 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         ui->screen = SK_SCREEN_TITLE;
     } else if (strcmp(scene, "puzzles") == 0) {
         ui->screen = SK_SCREEN_PUZZLES;
+        br->in_file = true;
         if (pl->count > 0) sk_game_mark_solved_hash(g, pl->items[0].hash);
+    } else if (strcmp(scene, "browser_files") == 0) {
+        ui->screen = SK_SCREEN_PUZZLES;
+        br->in_file = false;
+        /* Show realistic folder + file mix in preview */
+        br->entries.count = 3;
+        snprintf(br->entries.items[0].name, SK_FS_NAME_MAX, "Faciles");
+        br->entries.items[0].is_dir = true;
+        snprintf(br->entries.items[1].name, SK_FS_NAME_MAX, "Retos_Diarios");
+        br->entries.items[1].is_dir = true;
+        snprintf(br->entries.items[2].name, SK_FS_NAME_MAX, "ejemplo.txt");
+        br->entries.items[2].is_dir = false;
+        br->entries.items[2].size_bytes = 1036;
+    } else if (strcmp(scene, "action_menu") == 0) {
+        ui->screen = SK_SCREEN_PUZZLES;
+        br->in_file = false;
+        br->entries.count = 2;
+        snprintf(br->entries.items[0].name, SK_FS_NAME_MAX, "Retos_Diarios");
+        br->entries.items[0].is_dir = true;
+        snprintf(br->entries.items[1].name, SK_FS_NAME_MAX, "ejemplo.txt");
+        br->entries.items[1].is_dir = false;
+        br->entries.items[1].size_bytes = 1036;
+        br->sel_entry_idx = 0;
+        br->modal = SK_MOD_ENTRY_MENU;
+    } else if (strcmp(scene, "keyboard") == 0) {
+        ui->screen = SK_SCREEN_PUZZLES;
+        br->in_file = false;
+        sk_kb_open(br, SK_KB_NEW_DIR, "Nombre de nueva carpeta", "Mis_Retos");
     } else if (strcmp(scene, "options") == 0) {
         ui->screen = SK_SCREEN_OPTIONS;
     } else if (strcmp(scene, "victory") == 0) {
@@ -76,15 +135,16 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         g->opts.error_mode = SK_ERR_CONFLICTS;
         sk_game_fill_auto_notes(g);
         sk_game_select(g, 2);
-        sk_game_input_digit(g, 5); /* Conflicts with row 0 col 0 (5) */
+        sk_game_input_digit(g, 5);
         sk_ui_set_status(ui, "Conflicto detectado en fila 1 (dígito 5 duplicado)");
     } else if (strcmp(scene, "editor") == 0) {
         ui->screen = SK_SCREEN_EDITOR;
         sk_editor_reset(&ui->ed);
         if (pl->count > 0) memcpy(ui->ed.grid, pl->items[0].given, SK_CELLS);
         ui->ed.selected = 2;
+        snprintf(ui->ed.edit_title, sizeof(ui->ed.edit_title), "Reto Café");
         snprintf(ui->ed.status, sizeof(ui->ed.status),
-                 "¡Válido! MEDIO · solución única (30 pistas)");
+                 "¡Válido! DIFÍCIL · solución única (30 pistas)");
     } else if (strcmp(scene, "solve_confirm") == 0) {
         ui->screen = SK_SCREEN_GAME;
         sk_game_fill_auto_notes(g);
@@ -103,24 +163,21 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         sk_ui_set_status(ui, "Resolviendo sin bloquear · toca CANCELAR para detener");
     } else if (strcmp(scene, "du_mode") == 0) {
         ui->screen = SK_SCREEN_GAME;
-        g->opts.refresh_mode = 0; /* DU 1-bit preview */
+        g->opts.refresh_mode = 0;
         sk_game_fill_auto_notes(g);
         sk_game_select(g, 2);
         sk_game_input_digit(g, g->solution[2]);
         sk_game_select(g, 1);
         g->notes_mode = true;
     } else {
-        /* Default: showcase gorgeous game screen with corner guide notes + matching highlights */
         ui->screen = SK_SCREEN_GAME;
         sk_game_fill_auto_notes(g);
-        /* Place a couple of player digits to showcase Bold given vs Regular player weight */
         int p1 = 2;
         sk_game_select(g, p1);
         sk_game_input_digit(g, g->solution[p1]);
         int p2 = 10;
         sk_game_select(g, p2);
         sk_game_input_digit(g, g->solution[p2]);
-        /* Select a cell holding the value '2' or '6' so matching notes pop! */
         int target = 10;
         for (int i = 0; i < SK_CELLS; i++) {
             if (g->board[i] == 2) { target = i; break; }
@@ -193,8 +250,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    /* Lazy startup: do NOT recursively parse/solve all puzzle files! */
     SK_PuzzleList puzzles;
-    sk_loader_scan_default(puzzles_dir, &puzzles);
+    memset(&puzzles, 0, sizeof(puzzles));
 
     SK_Game game;
     sk_game_defaults(&game);
@@ -204,6 +262,8 @@ int main(int argc, char **argv) {
 
     SK_UI ui;
     sk_ui_init(&ui, dinfo.screen_w, dinfo.screen_h);
+    sk_fs_root_dir(puzzles_dir, ui.br.root_dir, sizeof(ui.br.root_dir));
+    snprintf(ui.br.cur_dir, sizeof(ui.br.cur_dir), "%s", ui.br.root_dir);
 
     if (headless_mode || !sk_platform_is_kindle()) {
         run_headless_scene(&canvas, &ui, &game, &puzzles, &rng, pcfg.script_name);
@@ -213,20 +273,19 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* Native Kindle runtime */
     if (sk_load_game(&game, save_path)) {
         if (game.opts.flip_180 != (uint8_t)dinfo.flip_180) {
             sk_platform_toggle_flip_180(&dinfo);
         }
     }
 
+    SK_SolverJob solver;
+    memset(&solver, 0, sizeof(solver));
     uint32_t puzzle_counter = (uint32_t)(sk_rng_next(&rng) % 900u) + 100u;
     ui.screen = SK_SCREEN_TITLE;
     sk_ui_render(&canvas, &ui, &game, &puzzles);
     present_canvas(&canvas, &game, true);
 
-    SK_SolverJob solver;
-    memset(&solver, 0, sizeof(solver));
     uint64_t last_sec_us = sk_now_us();
     uint64_t last_solve_ui_us = 0;
     bool running = true;
@@ -256,6 +315,7 @@ int main(int argc, char **argv) {
             last_sec_us = now;
         }
 
+        SK_Browser *br = &ui.br;
         switch (act) {
             case SK_ACT_QUIT:
                 if (ui.solving) sk_solve_job_cancel(&solver, &game);
@@ -302,29 +362,264 @@ int main(int argc, char **argv) {
                 present_canvas(&canvas, &game, true);
                 break;
 
+            case SK_ACT_OPEN_BROWSER:
+                br->in_file = false;
+                br->page = 0;
+                br->toast[0] = '\0';
+                browser_refresh_dir(br);
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
             case SK_ACT_RELOAD_CUSTOM:
-                sk_loader_scan_default(puzzles_dir, &puzzles);
+                if (br->in_file) browser_load_open_file(br, &puzzles);
+                else browser_refresh_dir(br);
+                snprintf(br->toast, sizeof(br->toast), "Lista actualizada");
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
+            case SK_ACT_FS_ENTER_DIR:
+                if (br->sel_entry_idx >= 0 && br->sel_entry_idx < br->entries.count) {
+                    char next_dir[SK_FS_PATH_MAX];
+                    sk_fs_join(br->cur_dir, br->entries.items[br->sel_entry_idx].name,
+                               next_dir, sizeof(next_dir));
+                    snprintf(br->cur_dir, sizeof(br->cur_dir), "%s", next_dir);
+                    br->in_file = false;
+                    br->page = 0;
+                    br->toast[0] = '\0';
+                    browser_refresh_dir(br);
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
+            case SK_ACT_FS_UP_DIR: {
+                char parent[SK_FS_PATH_MAX];
+                sk_fs_parent_dir(br->root_dir, br->cur_dir, parent, sizeof(parent));
+                snprintf(br->cur_dir, sizeof(br->cur_dir), "%s", parent);
+                br->in_file = false;
+                br->page = 0;
+                br->toast[0] = '\0';
+                browser_refresh_dir(br);
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_FS_OPEN_FILE:
+                if (br->sel_entry_idx >= 0 && br->sel_entry_idx < br->entries.count) {
+                    const SK_FsEntry *e = &br->entries.items[br->sel_entry_idx];
+                    sk_fs_join(br->cur_dir, e->name, br->cur_file, sizeof(br->cur_file));
+                    snprintf(br->cur_file_name, sizeof(br->cur_file_name), "%s", e->name);
+                    br->in_file = true;
+                    br->page = 0;
+                    br->toast[0] = '\0';
+                    browser_load_open_file(br, &puzzles);
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
+            case SK_ACT_FS_EXIT_FILE:
+                br->in_file = false;
+                br->page = 0;
+                br->toast[0] = '\0';
+                browser_refresh_dir(br);
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
+            case SK_ACT_FS_CREATE_DIR: {
+                char err[96] = "";
+                int rc = sk_fs_create_dir(br->cur_dir, br->kb.text, err, sizeof(err));
+                if (rc == 1) {
+                    snprintf(br->toast, sizeof(br->toast), "Carpeta '%s' creada", br->kb.text);
+                    browser_refresh_dir(br);
+                } else {
+                    snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al crear carpeta");
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_FS_CREATE_FILE: {
+                char err[96] = "", created[SK_FS_PATH_MAX] = "";
+                int rc = sk_fs_create_file(br->cur_dir, br->kb.text, created, sizeof(created), err, sizeof(err));
+                if (rc == 1) {
+                    snprintf(br->toast, sizeof(br->toast), "Archivo creado");
+                    browser_refresh_dir(br);
+                } else {
+                    snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al crear archivo");
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_FS_RENAME: {
+                char err[96] = "", new_nm[SK_FS_NAME_MAX] = "";
+                bool is_dir = (br->sel_entry_idx >= 0 && br->sel_entry_idx < br->entries.count)
+                              ? br->entries.items[br->sel_entry_idx].is_dir : false;
+                int rc = sk_fs_rename(br->cur_dir, br->pending_name, br->kb.text, is_dir,
+                                      new_nm, sizeof(new_nm), err, sizeof(err));
+                if (rc == 1) {
+                    snprintf(br->toast, sizeof(br->toast), "Renombrado a '%s'", new_nm);
+                    browser_refresh_dir(br);
+                } else {
+                    snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al renombrar");
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_FS_MOVE: {
+                char err[96] = "";
+                if (br->move_pick_idx >= 0 && br->move_pick_idx < br->move_targets.count) {
+                    const SK_FsTarget *dst = &br->move_targets.items[br->move_pick_idx];
+                    bool is_dir = (br->sel_entry_idx >= 0 && br->sel_entry_idx < br->entries.count)
+                                  ? br->entries.items[br->sel_entry_idx].is_dir : false;
+                    int rc = sk_fs_move(br->root_dir, br->pending_path, dst->abs_path, is_dir, err, sizeof(err));
+                    if (rc == 1) {
+                        snprintf(br->toast, sizeof(br->toast), "Movido a %s", dst->rel_label);
+                        browser_refresh_dir(br);
+                    } else {
+                        snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al mover");
+                    }
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_FS_DELETE: {
+                char err[96] = "";
+                bool is_dir = (br->sel_entry_idx >= 0 && br->sel_entry_idx < br->entries.count)
+                              ? br->entries.items[br->sel_entry_idx].is_dir : false;
+                int rc = is_dir ? sk_fs_delete_dir_recursive(br->root_dir, br->pending_path, err, sizeof(err))
+                                : sk_fs_delete_file(br->pending_path, err, sizeof(err));
+                if (rc == 1) {
+                    snprintf(br->toast, sizeof(br->toast), is_dir ? "Carpeta eliminada" : "Archivo eliminado");
+                    browser_refresh_dir(br);
+                } else {
+                    snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al eliminar");
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_PZ_EDIT:
+                if (br->sel_puzzle_idx >= 0 && br->sel_puzzle_idx < puzzles.count) {
+                    const SK_CustomPuzzle *cp = &puzzles.items[br->sel_puzzle_idx];
+                    sk_editor_reset(&ui.ed);
+                    memcpy(ui.ed.grid, cp->given, SK_CELLS);
+                    snprintf(ui.ed.target_file, sizeof(ui.ed.target_file), "%s", br->cur_file);
+                    ui.ed.edit_index = br->sel_puzzle_idx;
+                    snprintf(ui.ed.edit_title, sizeof(ui.ed.edit_title), "%s", cp->title);
+                    snprintf(ui.ed.status, sizeof(ui.ed.status),
+                             "Editando puzzle #%d en %s", br->sel_puzzle_idx + 1, br->cur_file_name);
+                    ui.screen = SK_SCREEN_EDITOR;
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
+            case SK_ACT_PZ_RENAME: {
+                char err[96] = "";
+                if (br->kb.text[0]) {
+                    int rc = sk_loader_update_puzzle(br->cur_file, br->sel_puzzle_idx,
+                                                     NULL, br->kb.text, NULL, NULL, err, sizeof(err));
+                    if (rc == 1) {
+                        snprintf(br->toast, sizeof(br->toast), "Título actualizado");
+                        browser_load_open_file(br, &puzzles);
+                    } else {
+                        snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al renombrar");
+                    }
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_PZ_MOVE: {
+                char err[96] = "";
+                if (br->move_pick_idx >= 0 && br->move_pick_idx < br->move_targets.count) {
+                    const SK_FsTarget *dst = &br->move_targets.items[br->move_pick_idx];
+                    int rc = sk_loader_move_puzzle(br->cur_file, br->sel_puzzle_idx, dst->abs_path, err, sizeof(err));
+                    if (rc == 1) {
+                        snprintf(br->toast, sizeof(br->toast), "Puzzle movido a %s", dst->rel_label);
+                        browser_load_open_file(br, &puzzles);
+                    } else {
+                        snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al mover puzzle");
+                    }
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_PZ_DELETE: {
+                char err[96] = "";
+                int rc = sk_loader_delete_puzzle(br->cur_file, br->sel_puzzle_idx, err, sizeof(err));
+                if (rc == 1) {
+                    snprintf(br->toast, sizeof(br->toast), "Puzzle eliminado del archivo");
+                    browser_load_open_file(br, &puzzles);
+                } else {
+                    snprintf(br->toast, sizeof(br->toast), "%s", err[0] ? err : "Error al eliminar puzzle");
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+            }
+
+            case SK_ACT_OPEN_CUSTOM:
+                if (ui.pending_custom_idx >= 0 && ui.pending_custom_idx < puzzles.count) {
+                    const SK_CustomPuzzle *cp = &puzzles.items[ui.pending_custom_idx];
+                    if (sk_game_start_puzzle(&game, cp->given, cp->difficulty, cp->title, true)) {
+                        ui.screen = SK_SCREEN_GAME;
+                        sk_ui_set_status(&ui, "Puzzle cargado");
+                        sk_save_game(&game, save_path);
+                        last_sec_us = sk_now_us();
+                    }
+                }
                 sk_ui_render(&canvas, &ui, &game, &puzzles);
                 present_canvas(&canvas, &game, true);
                 break;
 
             case SK_ACT_SAVE_EDITOR: {
-                char save_dir[256], err[96] = "", stitle[48] = "", spath[128] = "";
+                char target[SK_FS_PATH_MAX], err[96] = "", stitle[48] = "";
                 SK_Difficulty sdiff = SK_DIFF_MEDIUM;
                 bool suniq = true;
-                sk_loader_default_save_dir(puzzles_dir, save_dir, sizeof(save_dir));
-                int rc = sk_loader_save_custom(save_dir, ui.ed.grid, &puzzles,
-                                               &sdiff, &suniq,
-                                               stitle, sizeof(stitle),
-                                               spath, sizeof(spath),
-                                               err, sizeof(err));
+                if (ui.ed.target_file[0]) {
+                    snprintf(target, sizeof(target), "%s", ui.ed.target_file);
+                } else {
+                    sk_fs_join(br->root_dir, "mis_sudokus.txt", target, sizeof(target));
+                }
+                int rc = 0;
+                if (ui.ed.edit_index >= 0) {
+                    rc = sk_loader_update_puzzle(target, ui.ed.edit_index, ui.ed.grid,
+                                                 ui.ed.edit_title[0] ? ui.ed.edit_title : NULL,
+                                                 &sdiff, &suniq, err, sizeof(err));
+                    snprintf(stitle, sizeof(stitle), "%s",
+                             ui.ed.edit_title[0] ? ui.ed.edit_title : "Puzzle");
+                } else {
+                    rc = sk_loader_append_to_file(target, ui.ed.grid,
+                                                  ui.ed.edit_title[0] ? ui.ed.edit_title : NULL,
+                                                  &sdiff, &suniq,
+                                                  stitle, sizeof(stitle), err, sizeof(err));
+                }
                 if (rc == 1) {
-                    sk_loader_scan_default(puzzles_dir, &puzzles);
+                    if (br->in_file && sk_fs_is_same_path(br->cur_file, target)) {
+                        browser_load_open_file(br, &puzzles);
+                    }
                     ui.ed.saved_modal = true;
                     ui.ed.last_diff = sdiff;
                     ui.ed.last_unique = suniq;
                     snprintf(ui.ed.last_title, sizeof(ui.ed.last_title), "%s", stitle);
-                    snprintf(ui.ed.last_path, sizeof(ui.ed.last_path), "%s", spath);
+                    sk_fs_rel_display(br->root_dir, target, ui.ed.last_path, sizeof(ui.ed.last_path));
                     snprintf(ui.ed.status, sizeof(ui.ed.status), "Guardado: %s", stitle);
                 } else {
                     snprintf(ui.ed.status, sizeof(ui.ed.status), "%s",
@@ -342,20 +637,6 @@ int main(int argc, char **argv) {
                     sk_ui_set_status(&ui, "Jugando tu puzzle personalizado");
                     sk_save_game(&game, save_path);
                     last_sec_us = sk_now_us();
-                }
-                sk_ui_render(&canvas, &ui, &game, &puzzles);
-                present_canvas(&canvas, &game, true);
-                break;
-
-            case SK_ACT_OPEN_CUSTOM:
-                if (ui.pending_custom_idx >= 0 && ui.pending_custom_idx < puzzles.count) {
-                    const SK_CustomPuzzle *cp = &puzzles.items[ui.pending_custom_idx];
-                    if (sk_game_start_puzzle(&game, cp->given, cp->difficulty, cp->title, true)) {
-                        ui.screen = SK_SCREEN_GAME;
-                        sk_ui_set_status(&ui, "Puzzle cargado");
-                        sk_save_game(&game, save_path);
-                        last_sec_us = sk_now_us();
-                    }
                 }
                 sk_ui_render(&canvas, &ui, &game, &puzzles);
                 present_canvas(&canvas, &game, true);
@@ -413,7 +694,6 @@ int main(int argc, char **argv) {
                         present_canvas(&canvas, &game, true);
                     } else if (solver.phase == SK_SOLVE_FILLING ||
                                (now - last_solve_ui_us) >= 180000ULL) {
-                        /* Refresh only changed cells + progress bar without full-screen flash */
                         last_solve_ui_us = now;
                         sk_ui_render(&canvas, &ui, &game, &puzzles);
                         SK_Rect rects[SK_MAX_DIRTY_RECTS];
@@ -428,7 +708,6 @@ int main(int argc, char **argv) {
                         }
                     }
                 } else if (timer_ticked) {
-                    /* Dirty-only refresh updates solely the tiny timer pill in the header */
                     sk_ui_render(&canvas, &ui, &game, &puzzles);
                     SK_Rect rects[SK_MAX_DIRTY_RECTS];
                     int n = sk_canvas_diff(&canvas, rects, SK_MAX_DIRTY_RECTS);
