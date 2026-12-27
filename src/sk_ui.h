@@ -191,13 +191,19 @@ typedef struct {
     SK_Rect ed_keep_edit;
     SK_Rect ed_go_list;
 
-    /* Options */
+    /* Options (global settings only) */
     SK_Rect o_back;
     SK_Rect o_rows[7];
-    SK_Rect o_clear_notes;
-    SK_Rect o_restart;
-    SK_Rect o_solve;
     SK_Rect o_clean_screen;
+
+    /* In-game pause / current-puzzle menu */
+    SK_Rect gm_card;
+    SK_Rect gm_resume;
+    SK_Rect gm_restart;
+    SK_Rect gm_clear_notes;
+    SK_Rect gm_solve;
+    SK_Rect gm_settings;
+    SK_Rect gm_home;
 
     /* Victory */
     SK_Rect v_new;
@@ -216,6 +222,8 @@ typedef struct {
     bool busy_generating;
     bool confirm_solve;
     bool confirm_restart;
+    bool game_menu;
+    SK_Screen options_return_to;
     bool solving;
     int solve_pct;
     char solve_text[72];

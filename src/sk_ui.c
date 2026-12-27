@@ -255,21 +255,35 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     l->ed_go_list   = (SK_Rect){ ecx + ecpad + ecbw + ecbgap, ecy + ech - ecpad - ecbh,
                                  ecw - ecpad * 2 - ecbw - ecbgap, ecbh };
 
-    /* ---- Options Screen ---- */
+    /* ---- Global Settings (AJUSTES) Screen ---- */
     l->o_back = (SK_Rect){ pad_x, pad_y + sc(10, 1448, h), nav_w, nav_h };
     int oy = l->o_back.y + nav_h + sc(46, 1448, h);
-    int orow_h = sc(102, 1448, h);
-    int ogap = sc(12, 1448, h);
+    int orow_h = sc(108, 1448, h);
+    int ogap = sc(14, 1448, h);
     for (int i = 0; i < 7; i++) {
         l->o_rows[i] = (SK_Rect){ pad_x, oy + i * (orow_h + ogap), inner_w, orow_h };
     }
-    int util_y = oy + 7 * (orow_h + ogap) + sc(32, 1448, h);
-    int util_h = sc(92, 1448, h);
-    int uw = (inner_w - ogap) / 2;
-    l->o_clear_notes  = (SK_Rect){ pad_x, util_y, uw, util_h };
-    l->o_restart      = (SK_Rect){ pad_x + uw + ogap, util_y, inner_w - uw - ogap, util_h };
-    l->o_solve        = (SK_Rect){ pad_x, util_y + util_h + ogap + 4, uw, util_h };
-    l->o_clean_screen = (SK_Rect){ pad_x + uw + ogap, util_y + util_h + ogap + 4, inner_w - uw - ogap, util_h };
+    int util_y = oy + 7 * (orow_h + ogap) + sc(38, 1448, h);
+    int util_h = sc(94, 1448, h);
+    l->o_clean_screen = (SK_Rect){ pad_x, util_y, inner_w, util_h };
+
+    /* ---- In-Game Pause / Current-Puzzle Menu ---- */
+    int gmw = (w * 84) / 100;
+    int gmh = sc(780, 1448, h);
+    int gmx = (w - gmw) / 2;
+    int gmy = (h - gmh) / 2;
+    int gmp = sc(34, 1072, w);
+    int gmb_h = sc(86, 1448, h);
+    int gmgap = sc(14, 1448, h);
+    int gy = gmy + sc(184, 1448, h);
+    l->gm_card = (SK_Rect){ gmx, gmy, gmw, gmh };
+    l->gm_resume      = (SK_Rect){ gmx + gmp, gy, gmw - gmp * 2, gmb_h }; gy += gmb_h + gmgap;
+    l->gm_restart     = (SK_Rect){ gmx + gmp, gy, gmw - gmp * 2, gmb_h }; gy += gmb_h + gmgap;
+    l->gm_clear_notes = (SK_Rect){ gmx + gmp, gy, gmw - gmp * 2, gmb_h }; gy += gmb_h + gmgap;
+    l->gm_solve       = (SK_Rect){ gmx + gmp, gy, gmw - gmp * 2, gmb_h }; gy += gmb_h + sc(42, 1448, h);
+    int gmw2 = (gmw - gmp * 2 - gmgap) / 2;
+    l->gm_settings = (SK_Rect){ gmx + gmp, gy, gmw2, gmb_h };
+    l->gm_home     = (SK_Rect){ gmx + gmp + gmw2 + gmgap, gy, gmw - gmp * 2 - gmw2 - gmgap, gmb_h };
 
     /* ---- Victory Card ---- */
     int vw = (w * 82) / 100;
@@ -873,11 +887,11 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
     sk_text_draw_aligned(c, l->t_create.x, l->t_create.y, l->t_create.w, l->t_create.h,
                          "+ CREAR SUDOKU", sc(26, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
 
-    /* Options & Quit */
+    /* Global settings & Quit */
     sk_fill_round_rect(c, l->t_options.x, l->t_options.y, l->t_options.w, l->t_options.h, rad, 0xFF);
     sk_round_rect_outline(c, l->t_options.x, l->t_options.y, l->t_options.w, l->t_options.h, rad, 2, 0x22);
     sk_text_draw_aligned(c, l->t_options.x, l->t_options.y, l->t_options.w, l->t_options.h,
-                         "OPCIONES", sc(28, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+                         "AJUSTES", sc(28, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
 
     sk_fill_round_rect(c, l->t_quit.x, l->t_quit.y, l->t_quit.w, l->t_quit.h, rad, 0xFF);
     sk_round_rect_outline(c, l->t_quit.x, l->t_quit.y, l->t_quit.w, l->t_quit.h, rad, 2, 0x66);
@@ -885,7 +899,7 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
                          "SALIR", sc(28, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
 
     sk_text_draw_aligned(c, 0, l->h - m - sc(64, 1448, l->h), l->w, sc(30, 1448, l->h),
-                         "v1.0.2  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
+                         "v1.1.0  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
                          sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
 }
 
@@ -1134,7 +1148,7 @@ static void draw_puzzles(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const 
     sk_clear(c, 0xFF);
 
     bool at_root = sk_fs_is_same_path(br->root_dir, br->cur_dir);
-    draw_nav_button(c, l->p_back, SK_ICON_BACK, br->in_file ? "CARP." : (at_root ? "MENÚ" : "SUBIR"), true, l->h);
+    draw_nav_button(c, l->p_back, SK_ICON_BACK, br->in_file ? "CARP." : (at_root ? "INICIO" : "SUBIR"), true, l->h);
     draw_nav_button(c, l->p_right_top, SK_ICON_CLEAR, "RECARGAR", true, l->h);
 
     char header_title[SK_FS_NAME_MAX + 32];
@@ -1475,7 +1489,7 @@ static void draw_options(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
     sk_clear(c, 0xFF);
     draw_nav_button(c, l->o_back, SK_ICON_BACK, "VOLVER", true, l->h);
     sk_text_draw_aligned(c, l->pad_x, l->o_back.y, l->w - l->pad_x * 2, l->o_back.h,
-                         "OPCIONES", sc(36, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+                         "AJUSTES", sc(36, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
     sk_fill_rect(c, l->pad_x, l->o_back.y + l->o_back.h + sc(16, 1448, l->h),
                  l->w - l->pad_x * 2, 2, 0x22);
 
@@ -1519,10 +1533,62 @@ static void draw_options(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
                              sc(22, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
     }
 
-    draw_nav_button(c, l->o_clear_notes, SK_ICON_ERASE, "BORRAR NOTAS", g->active, l->h);
-    draw_nav_button(c, l->o_restart, SK_ICON_UNDO, "REINICIAR", g->active, l->h);
-    draw_nav_button(c, l->o_solve, SK_ICON_SOLVE, "SOLUCIONAR", g->active && !g->won, l->h);
-    draw_nav_button(c, l->o_clean_screen, SK_ICON_CLEAR, "LIMPIAR (GC16)", true, l->h);
+    draw_nav_button(c, l->o_clean_screen, SK_ICON_CLEAR, "LIMPIAR PANTALLA (GC16)", true, l->h);
+    sk_text_draw_aligned(c, l->pad_x, l->o_clean_screen.y + l->o_clean_screen.h + sc(34, 1448, l->h),
+                         l->w - l->pad_x * 2, sc(34, 1448, l->h),
+                         "Las acciones de la partida (Reiniciar, Borrar notas, Solucionar) están en MENÚ.",
+                         sc(20, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
+}
+
+static void count_user_progress(const SK_Game *g, int *out_digits, int *out_note_cells);
+
+/* ---------- In-Game Pause / Current-Puzzle Menu ---------- */
+
+static void draw_game_menu(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
+    sk_fill_dots(c, 0, 0, l->w, l->h, 6, 2, 0x88);
+    SK_Rect card = l->gm_card;
+    int rad = sc(22, 1448, l->h);
+    sk_fill_round_rect(c, card.x + 8, card.y + 8, card.w, card.h, rad, 0x33);
+    sk_fill_round_rect(c, card.x, card.y, card.w, card.h, rad, 0xFF);
+    sk_round_rect_outline(c, card.x, card.y, card.w, card.h, rad, 4, 0x00);
+
+    sk_text_draw_aligned(c, card.x + 24, card.y + sc(36, 1448, l->h),
+                         card.w - 48, sc(46, 1448, l->h),
+                         "MENÚ DE PARTIDA", sc(36, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+
+    char tbuf[16], sub[112];
+    format_time(g->elapsed_sec, tbuf, sizeof(tbuf));
+    snprintf(sub, sizeof(sub), "%s  ·  %d/81  ·  %s",
+             g->title, sk_count_filled(g->board), tbuf);
+    char csub[112];
+    clip_utf8_text(csub, sizeof(csub), sub, sc(22, 1448, l->h), false, card.w - 60);
+    sk_text_draw_aligned(c, card.x + 24, card.y + sc(86, 1448, l->h),
+                         card.w - 48, sc(34, 1448, l->h),
+                         csub, sc(22, 1448, l->h), false, 0x55, SK_ALIGN_CENTER);
+
+    sk_text_draw_aligned(c, l->gm_resume.x, card.y + sc(142, 1448, l->h),
+                         l->gm_resume.w, sc(26, 1448, l->h),
+                         "ESTE SUDOKU", sc(18, 1448, l->h), true, 0x66, SK_ALIGN_LEFT);
+
+    int brad = sc(14, 1448, l->h);
+    /* Primary: Resume */
+    sk_fill_round_rect(c, l->gm_resume.x, l->gm_resume.y, l->gm_resume.w, l->gm_resume.h, brad, 0x11);
+    sk_text_draw_aligned(c, l->gm_resume.x, l->gm_resume.y, l->gm_resume.w, l->gm_resume.h,
+                         "REANUDAR PARTIDA", sc(28, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
+
+    /* Current-puzzle actions */
+    draw_nav_button(c, l->gm_restart, SK_ICON_UNDO, "REINICIAR SUDOKU", true, l->h);
+    int ud = 0, nc = 0;
+    count_user_progress(g, &ud, &nc);
+    draw_nav_button(c, l->gm_clear_notes, SK_ICON_ERASE, "BORRAR TODAS LAS NOTAS", nc > 0, l->h);
+    draw_nav_button(c, l->gm_solve, SK_ICON_SOLVE, "SOLUCIONAR PUZZLE", !g->won, l->h);
+
+    /* Divider between this Sudoku and global app navigation */
+    int div_y = l->gm_solve.y + l->gm_solve.h + sc(21, 1448, l->h);
+    sk_fill_rect(c, l->gm_resume.x, div_y, l->gm_resume.w, 2, 0xCC);
+
+    draw_nav_button(c, l->gm_settings, SK_ICON_MENU, "AJUSTES", true, l->h);
+    draw_nav_button(c, l->gm_home, SK_ICON_BACK, "IR AL INICIO", true, l->h);
 }
 
 /* ---------- Victory Modal ---------- */
@@ -1587,7 +1653,7 @@ static void draw_victory(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
     sk_fill_round_rect(c, l->v_menu.x, l->v_menu.y, l->v_menu.w, l->v_menu.h, brad, 0xFF);
     sk_round_rect_outline(c, l->v_menu.x, l->v_menu.y, l->v_menu.w, l->v_menu.h, brad, 2, 0x22);
     sk_text_draw_aligned(c, l->v_menu.x, l->v_menu.y, l->v_menu.w, l->v_menu.h,
-                         "MENÚ", sc(24, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+                         "INICIO", sc(24, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
 }
 
 static void count_user_progress(const SK_Game *g, int *out_digits, int *out_note_cells) {
@@ -1655,7 +1721,6 @@ void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_Puzz
             break;
         case SK_SCREEN_OPTIONS:
             draw_options(c, &ui->lay, g);
-            if (ui->confirm_restart) draw_restart_confirm(c, &ui->lay, g);
             break;
         case SK_SCREEN_VICTORY:
             draw_victory(c, &ui->lay, g);
@@ -1673,7 +1738,9 @@ void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_Puzz
             if (ui->solving) draw_solve_panel(c, &ui->lay, ui, g);
             else             draw_numpad(c, &ui->lay, g);
             draw_footer(c, &ui->lay, ui, g);
-            if (ui->confirm_solve) draw_solve_confirm(c, &ui->lay);
+            if (ui->game_menu)            draw_game_menu(c, &ui->lay, g);
+            else if (ui->confirm_restart) draw_restart_confirm(c, &ui->lay, g);
+            else if (ui->confirm_solve)   draw_solve_confirm(c, &ui->lay);
             break;
     }
 
@@ -1719,6 +1786,7 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
             return SK_ACT_FORCE_CLEAR;
         }
         if (hit(l->t_options, x, y)) {
+            ui->options_return_to = SK_SCREEN_TITLE;
             ui->screen = SK_SCREEN_OPTIONS;
             return SK_ACT_FORCE_CLEAR;
         }
@@ -1951,22 +2019,9 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
     }
 
     if (ui->screen == SK_SCREEN_OPTIONS) {
-        if (ui->confirm_restart) {
-            if (hit(l->sc_confirm, x, y)) {
-                ui->confirm_restart = false;
-                sk_game_restart(g);
-                ui->screen = SK_SCREEN_GAME;
-                sk_ui_set_status(ui, "Puzzle reiniciado");
-                return SK_ACT_FORCE_CLEAR;
-            }
-            if (hit(l->sc_cancel, x, y) || !hit(l->sc_card, x, y)) {
-                ui->confirm_restart = false;
-                return SK_ACT_FORCE_CLEAR;
-            }
-            return SK_ACT_NONE;
-        }
         if (hit(l->o_back, x, y)) {
-            ui->screen = (g->active && !g->won) ? SK_SCREEN_GAME : SK_SCREEN_TITLE;
+            ui->screen = (ui->options_return_to == SK_SCREEN_GAME && g->active)
+                         ? SK_SCREEN_GAME : SK_SCREEN_TITLE;
             return SK_ACT_SAVE;
         }
         if (hit(l->o_rows[0], x, y)) {
@@ -1996,29 +2051,6 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
         if (hit(l->o_rows[6], x, y)) {
             g->opts.flip_180 = !g->opts.flip_180;
             return SK_ACT_FLIP_180;
-        }
-        if (g->active && hit(l->o_clear_notes, x, y)) {
-            sk_game_clear_all_notes(g);
-            ui->screen = SK_SCREEN_GAME;
-            sk_ui_set_status(ui, "Todas las notas eliminadas");
-            return SK_ACT_FORCE_CLEAR;
-        }
-        if (g->active && hit(l->o_restart, x, y)) {
-            int ud = 0, nc = 0;
-            count_user_progress(g, &ud, &nc);
-            if (ud > 0 || nc > 0) {
-                ui->confirm_restart = true;
-                return SK_ACT_FORCE_CLEAR;
-            }
-            sk_game_restart(g);
-            ui->screen = SK_SCREEN_GAME;
-            sk_ui_set_status(ui, "Puzzle reiniciado");
-            return SK_ACT_FORCE_CLEAR;
-        }
-        if (g->active && !g->won && hit(l->o_solve, x, y)) {
-            ui->screen = SK_SCREEN_GAME;
-            ui->confirm_solve = true;
-            return SK_ACT_FORCE_CLEAR;
         }
         if (hit(l->o_clean_screen, x, y)) {
             return SK_ACT_FORCE_CLEAR;
@@ -2190,6 +2222,67 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
         return SK_ACT_NONE;
     }
 
+    if (ui->game_menu) {
+        if (hit(l->gm_resume, x, y) || !hit(l->gm_card, x, y)) {
+            ui->game_menu = false;
+            return SK_ACT_FORCE_CLEAR;
+        }
+        if (hit(l->gm_restart, x, y)) {
+            ui->game_menu = false;
+            int ud = 0, nc = 0;
+            count_user_progress(g, &ud, &nc);
+            if (ud > 0 || nc > 0) {
+                ui->confirm_restart = true;
+                return SK_ACT_FORCE_CLEAR;
+            }
+            sk_game_restart(g);
+            sk_ui_set_status(ui, "Puzzle reiniciado");
+            return SK_ACT_FORCE_CLEAR;
+        }
+        if (hit(l->gm_clear_notes, x, y)) {
+            int ud = 0, nc = 0;
+            count_user_progress(g, &ud, &nc);
+            if (nc > 0) {
+                ui->game_menu = false;
+                sk_game_clear_all_notes(g);
+                sk_ui_set_status(ui, "Todas las notas eliminadas");
+                return SK_ACT_FORCE_CLEAR;
+            }
+            return SK_ACT_NONE;
+        }
+        if (!g->won && hit(l->gm_solve, x, y)) {
+            ui->game_menu = false;
+            ui->confirm_solve = true;
+            return SK_ACT_FORCE_CLEAR;
+        }
+        if (hit(l->gm_settings, x, y)) {
+            ui->game_menu = false;
+            ui->options_return_to = SK_SCREEN_GAME;
+            ui->screen = SK_SCREEN_OPTIONS;
+            return SK_ACT_SAVE;
+        }
+        if (hit(l->gm_home, x, y)) {
+            ui->game_menu = false;
+            ui->screen = SK_SCREEN_TITLE;
+            return SK_ACT_SAVE;
+        }
+        return SK_ACT_NONE;
+    }
+
+    if (ui->confirm_restart) {
+        if (hit(l->sc_confirm, x, y)) {
+            ui->confirm_restart = false;
+            sk_game_restart(g);
+            sk_ui_set_status(ui, "Puzzle reiniciado");
+            return SK_ACT_FORCE_CLEAR;
+        }
+        if (hit(l->sc_cancel, x, y) || !hit(l->sc_card, x, y)) {
+            ui->confirm_restart = false;
+            return SK_ACT_FORCE_CLEAR;
+        }
+        return SK_ACT_NONE;
+    }
+
     if (ui->confirm_solve) {
         if (hit(l->sc_confirm, x, y)) {
             ui->confirm_solve = false;
@@ -2203,7 +2296,7 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
     }
 
     if (hit(l->btn_menu, x, y)) {
-        ui->screen = SK_SCREEN_TITLE;
+        ui->game_menu = true;
         return SK_ACT_SAVE;
     }
 
@@ -2297,6 +2390,10 @@ SK_Action sk_ui_handle_input(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl,
     }
     if (in->keys_pressed & SK_KEY_BACK) {
         if (ui->solving) return SK_ACT_CANCEL_SOLVE;
+        if (ui->game_menu) {
+            ui->game_menu = false;
+            return SK_ACT_FORCE_CLEAR;
+        }
         if (ui->confirm_solve) {
             ui->confirm_solve = false;
             return SK_ACT_FORCE_CLEAR;
@@ -2304,6 +2401,15 @@ SK_Action sk_ui_handle_input(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl,
         if (ui->confirm_restart) {
             ui->confirm_restart = false;
             return SK_ACT_FORCE_CLEAR;
+        }
+        if (ui->screen == SK_SCREEN_OPTIONS) {
+            ui->screen = (ui->options_return_to == SK_SCREEN_GAME && g->active)
+                         ? SK_SCREEN_GAME : SK_SCREEN_TITLE;
+            return SK_ACT_SAVE;
+        }
+        if (ui->screen == SK_SCREEN_GAME) {
+            ui->game_menu = true;
+            return SK_ACT_SAVE;
         }
         if (ui->screen == SK_SCREEN_PUZZLES) {
             if (ui->br.modal != SK_MOD_NONE) {
@@ -2327,7 +2433,7 @@ SK_Action sk_ui_handle_input(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl,
         ui->screen = SK_SCREEN_TITLE;
         return SK_ACT_FORCE_CLEAR;
     }
-    if (ui->screen == SK_SCREEN_GAME && !ui->solving && !ui->confirm_solve && in->keys_pressed) {
+    if (ui->screen == SK_SCREEN_GAME && !ui->solving && !ui->game_menu && !ui->confirm_solve && !ui->confirm_restart && in->keys_pressed) {
         int r = g->selected / 9, c = g->selected % 9;
         bool moved = false;
         if (in->keys_pressed & SK_KEY_UP)    { r = (r + 8) % 9; moved = true; }

@@ -126,13 +126,19 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
     } else if (strcmp(scene, "options") == 0) {
         ui->screen = SK_SCREEN_OPTIONS;
     } else if (strcmp(scene, "restart_confirm") == 0) {
-        ui->screen = SK_SCREEN_OPTIONS;
+        ui->screen = SK_SCREEN_GAME;
         sk_game_fill_auto_notes(g);
         sk_game_select(g, 2);
         sk_game_input_digit(g, g->solution[2]);
         sk_game_select(g, 10);
         sk_game_input_digit(g, g->solution[10]);
         ui->confirm_restart = true;
+    } else if (strcmp(scene, "game_menu") == 0) {
+        ui->screen = SK_SCREEN_GAME;
+        sk_game_fill_auto_notes(g);
+        sk_game_select(g, 2);
+        sk_game_input_digit(g, g->solution[2]);
+        ui->game_menu = true;
     } else if (strcmp(scene, "victory") == 0) {
         memcpy(g->board, g->solution, SK_CELLS);
         g->won = true;
@@ -311,7 +317,8 @@ int main(int argc, char **argv) {
         uint64_t now = sk_now_us();
 
         bool timer_ticked = false;
-        if (ui.screen == SK_SCREEN_GAME && game.active && !game.won && !game.auto_solved) {
+        if (ui.screen == SK_SCREEN_GAME && game.active && !game.won && !game.auto_solved &&
+            !ui.game_menu && !ui.confirm_restart && !ui.confirm_solve) {
             if (now - last_sec_us >= 1000000ULL) {
                 int delta = (int)((now - last_sec_us) / 1000000ULL);
                 if (delta > 10) delta = 1;
@@ -588,6 +595,9 @@ int main(int argc, char **argv) {
                     const SK_CustomPuzzle *cp = &puzzles.items[ui.pending_custom_idx];
                     if (sk_game_start_puzzle(&game, cp->given, cp->difficulty, cp->title, true)) {
                         ui.screen = SK_SCREEN_GAME;
+                        ui.game_menu = false;
+                        ui.confirm_restart = false;
+                        ui.confirm_solve = false;
                         sk_ui_set_status(&ui, "Puzzle cargado");
                         sk_save_game(&game, save_path);
                         last_sec_us = sk_now_us();
@@ -646,6 +656,9 @@ int main(int argc, char **argv) {
                 if (sk_game_start_puzzle(&game, ui.ed.grid, ui.ed.last_diff,
                                          ui.ed.last_title, true)) {
                     ui.screen = SK_SCREEN_GAME;
+                    ui.game_menu = false;
+                    ui.confirm_restart = false;
+                    ui.confirm_solve = false;
                     sk_ui_set_status(&ui, "Jugando tu puzzle personalizado");
                     sk_save_game(&game, save_path);
                     last_sec_us = sk_now_us();
@@ -662,6 +675,9 @@ int main(int argc, char **argv) {
 
                 if (sk_game_start_random(&game, ui.pending_diff, &rng, puzzle_counter++)) {
                     ui.screen = SK_SCREEN_GAME;
+                    ui.game_menu = false;
+                    ui.confirm_restart = false;
+                    ui.confirm_solve = false;
                     sk_ui_set_status(&ui, "Nuevo puzzle listo");
                     sk_save_game(&game, save_path);
                     last_sec_us = sk_now_us();
