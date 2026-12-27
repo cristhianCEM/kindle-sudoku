@@ -215,6 +215,7 @@ typedef struct {
     bool status_dirty;
     bool busy_generating;
     bool confirm_solve;
+    bool confirm_restart;
     bool solving;
     int solve_pct;
     char solve_text[72];

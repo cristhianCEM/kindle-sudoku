@@ -16,7 +16,7 @@ import subprocess
 import sys
 import zipfile
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.path.join(ROOT, "build")
@@ -166,6 +166,7 @@ def run_tests() -> None:
         ("1072x1448", "title", "title"),
         ("1072x1448", "puzzles", "puzzles"),
         ("1072x1448", "options", "options"),
+        ("1072x1448", "restart_confirm", "restart_confirm"),
         ("1072x1448", "victory", "victory"),
         ("1072x1448", "conflict", "conflict"),
         ("1072x1448", "solve_confirm", "solve_confirm"),

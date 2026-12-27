@@ -885,7 +885,7 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
                          "SALIR", sc(28, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
 
     sk_text_draw_aligned(c, 0, l->h - m - sc(64, 1448, l->h), l->w, sc(30, 1448, l->h),
-                         "v1.0.1  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
+                         "v1.0.2  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
                          sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
 }
 
@@ -1590,6 +1590,59 @@ static void draw_victory(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
                          "MENÚ", sc(24, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
 }
 
+static void count_user_progress(const SK_Game *g, int *out_digits, int *out_note_cells) {
+    int dig = 0, nc = 0;
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (g->given[i] == 0 && g->board[i] != 0) dig++;
+        if (g->notes[i] != 0) nc++;
+    }
+    if (out_digits) *out_digits = dig;
+    if (out_note_cells) *out_note_cells = nc;
+}
+
+static void draw_restart_confirm(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
+    int user_digits = 0, note_cells = 0;
+    count_user_progress(g, &user_digits, &note_cells);
+
+    sk_fill_dots(c, 0, 0, l->w, l->h, 6, 2, 0x88);
+    SK_Rect card = l->sc_card;
+    int rad = sc(22, 1448, l->h);
+    sk_fill_round_rect(c, card.x + 8, card.y + 8, card.w, card.h, rad, 0x33);
+    sk_fill_round_rect(c, card.x, card.y, card.w, card.h, rad, 0xFF);
+    sk_round_rect_outline(c, card.x, card.y, card.w, card.h, rad, 4, 0x00);
+
+    sk_text_draw_aligned(c, card.x, card.y + sc(42, 1448, l->h), card.w, sc(48, 1448, l->h),
+                         "¿REINICIAR ESTE SUDOKU?", sc(36, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+
+    char msg[96];
+    if (user_digits > 0 && note_cells > 0) {
+        snprintf(msg, sizeof(msg), "Tienes %d números y %d casillas con notas.", user_digits, note_cells);
+    } else if (user_digits > 0) {
+        snprintf(msg, sizeof(msg), "Ya tienes %d %s en el tablero.",
+                 user_digits, user_digits == 1 ? "número anotado" : "números anotados");
+    } else {
+        snprintf(msg, sizeof(msg), "Tienes %d %s con notas.",
+                 note_cells, note_cells == 1 ? "casilla" : "casillas");
+    }
+    sk_text_draw_aligned(c, card.x + sc(28, 1072, l->w), card.y + sc(108, 1448, l->h),
+                         card.w - sc(56, 1072, l->w), sc(36, 1448, l->h),
+                         msg, sc(24, 1448, l->h), false, 0x22, SK_ALIGN_CENTER);
+    sk_text_draw_aligned(c, card.x + sc(28, 1072, l->w), card.y + sc(148, 1448, l->h),
+                         card.w - sc(56, 1072, l->w), sc(34, 1448, l->h),
+                         "Se borrará tu progreso actual y el cronómetro volverá a 00:00.",
+                         sc(21, 1448, l->h), false, 0x55, SK_ALIGN_CENTER);
+
+    int brad = sc(14, 1448, l->h);
+    sk_fill_round_rect(c, l->sc_cancel.x, l->sc_cancel.y, l->sc_cancel.w, l->sc_cancel.h, brad, 0xFF);
+    sk_round_rect_outline(c, l->sc_cancel.x, l->sc_cancel.y, l->sc_cancel.w, l->sc_cancel.h, brad, 2, 0x22);
+    sk_text_draw_aligned(c, l->sc_cancel.x, l->sc_cancel.y, l->sc_cancel.w, l->sc_cancel.h,
+                         "CANCELAR", sc(26, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+
+    sk_fill_round_rect(c, l->sc_confirm.x, l->sc_confirm.y, l->sc_confirm.w, l->sc_confirm.h, brad, 0x11);
+    sk_text_draw_aligned(c, l->sc_confirm.x, l->sc_confirm.y, l->sc_confirm.w, l->sc_confirm.h,
+                         "REINICIAR", sc(26, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
+}
+
 /* ---------- Main render entry ---------- */
 
 void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_PuzzleList *pl) {
@@ -1602,6 +1655,7 @@ void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_Puzz
             break;
         case SK_SCREEN_OPTIONS:
             draw_options(c, &ui->lay, g);
+            if (ui->confirm_restart) draw_restart_confirm(c, &ui->lay, g);
             break;
         case SK_SCREEN_VICTORY:
             draw_victory(c, &ui->lay, g);
@@ -1642,7 +1696,7 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
     const SK_Layout *l = &ui->lay;
 
     if (ui->screen == SK_SCREEN_TITLE) {
-        if (g->active && !g->won && hit(l->t_continue, x, y)) {
+        if (g->active && !g->won && !g->auto_solved && hit(l->t_continue, x, y)) {
             ui->screen = SK_SCREEN_GAME;
             sk_ui_set_status(ui, "");
             return SK_ACT_FORCE_CLEAR;
@@ -1897,6 +1951,20 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
     }
 
     if (ui->screen == SK_SCREEN_OPTIONS) {
+        if (ui->confirm_restart) {
+            if (hit(l->sc_confirm, x, y)) {
+                ui->confirm_restart = false;
+                sk_game_restart(g);
+                ui->screen = SK_SCREEN_GAME;
+                sk_ui_set_status(ui, "Puzzle reiniciado");
+                return SK_ACT_FORCE_CLEAR;
+            }
+            if (hit(l->sc_cancel, x, y) || !hit(l->sc_card, x, y)) {
+                ui->confirm_restart = false;
+                return SK_ACT_FORCE_CLEAR;
+            }
+            return SK_ACT_NONE;
+        }
         if (hit(l->o_back, x, y)) {
             ui->screen = (g->active && !g->won) ? SK_SCREEN_GAME : SK_SCREEN_TITLE;
             return SK_ACT_SAVE;
@@ -1936,6 +2004,12 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
             return SK_ACT_FORCE_CLEAR;
         }
         if (g->active && hit(l->o_restart, x, y)) {
+            int ud = 0, nc = 0;
+            count_user_progress(g, &ud, &nc);
+            if (ud > 0 || nc > 0) {
+                ui->confirm_restart = true;
+                return SK_ACT_FORCE_CLEAR;
+            }
             sk_game_restart(g);
             ui->screen = SK_SCREEN_GAME;
             sk_ui_set_status(ui, "Puzzle reiniciado");
@@ -2225,6 +2299,10 @@ SK_Action sk_ui_handle_input(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl,
         if (ui->solving) return SK_ACT_CANCEL_SOLVE;
         if (ui->confirm_solve) {
             ui->confirm_solve = false;
+            return SK_ACT_FORCE_CLEAR;
+        }
+        if (ui->confirm_restart) {
+            ui->confirm_restart = false;
             return SK_ACT_FORCE_CLEAR;
         }
         if (ui->screen == SK_SCREEN_PUZZLES) {
