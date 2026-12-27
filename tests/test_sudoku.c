@@ -156,11 +156,102 @@ static void test_custom_loader_formats(void) {
     printf("[PASS] test_custom_loader_formats (loaded=%d rejected=%d)\n", list.count, list.rejected);
 }
 
+static void test_incremental_solver_job(void) {
+    /* 1. Classic puzzle: solve step-by-step, check monotonic progress & single undo group */
+    const char *classic =
+        "530070000600195000098000060"
+        "800060003400803001700020006"
+        "060000280000419005000080079";
+    uint8_t given[SK_CELLS], orig_board[SK_CELLS];
+    for (int i = 0; i < SK_CELLS; i++) given[i] = (uint8_t)(classic[i] - '0');
+
+    SK_Game g;
+    sk_game_defaults(&g);
+    CHECK(sk_game_start_puzzle(&g, given, SK_DIFF_MEDIUM, "Classic", false));
+    CHECK(sk_game_fill_auto_notes(&g));
+    memcpy(orig_board, g.board, SK_CELLS);
+    uint16_t orig_notes[SK_CELLS];
+    memcpy(orig_notes, g.notes, sizeof(orig_notes));
+
+    SK_SolverJob job;
+    sk_solve_job_start(&job, &g);
+    int steps = 0, last_pct = -1;
+    while (job.phase != SK_SOLVE_DONE && job.phase != SK_SOLVE_FAILED && steps++ < 500) {
+        sk_solve_job_step(&job, &g, 200);
+        CHECK(job.progress_pct >= last_pct);
+        last_pct = job.progress_pct;
+    }
+    CHECK(job.phase == SK_SOLVE_DONE);
+    CHECK(job.progress_pct == 100);
+    CHECK(!job.used_fallback);
+    CHECK(g.auto_solved);
+    CHECK(sk_count_filled(g.board) == 81);
+    CHECK(!sk_has_immediate_conflict(g.board));
+
+    /* One undo must restore entire board AND notes */
+    CHECK(sk_game_undo(&g));
+    CHECK(!g.auto_solved);
+    CHECK(memcmp(g.board, orig_board, SK_CELLS) == 0);
+    CHECK(memcmp(g.notes, orig_notes, sizeof(orig_notes)) == 0);
+
+    /* 2. Mid-solve cancel restores exact board & notes */
+    sk_solve_job_start(&job, &g);
+    sk_solve_job_step(&job, &g, 200);
+    sk_solve_job_step(&job, &g, 200);
+    sk_solve_job_cancel(&job, &g);
+    CHECK(job.phase == SK_SOLVE_IDLE);
+    CHECK(memcmp(g.board, orig_board, SK_CELLS) == 0);
+    CHECK(memcmp(g.notes, orig_notes, sizeof(orig_notes)) == 0);
+
+    /* 3. Player wrong digit (no immediate duplicate) -> fallback from original clues */
+    int wrong_cell = 2;
+    int wrong_d = (g.solution[wrong_cell] == 1) ? 2 : 1;
+    /* Pick a digit that isn't an immediate conflict in row/col/box */
+    uint16_t legal = sk_cell_candidates(g.board, wrong_cell);
+    for (int d = 1; d <= 9; d++) {
+        if ((legal & (1u << d)) && d != g.solution[wrong_cell]) { wrong_d = d; break; }
+    }
+    sk_game_select(&g, wrong_cell);
+    CHECK(sk_game_input_digit(&g, wrong_d));
+    CHECK(!sk_has_immediate_conflict(g.board));
+    sk_solve_job_start(&job, &g);
+    steps = 0;
+    while (job.phase != SK_SOLVE_DONE && job.phase != SK_SOLVE_FAILED && steps++ < 500) {
+        sk_solve_job_step(&job, &g, 200);
+    }
+    CHECK(job.phase == SK_SOLVE_DONE);
+    CHECK(job.used_fallback);
+    CHECK(sk_count_filled(g.board) == 81);
+    CHECK(!sk_has_immediate_conflict(g.board));
+
+    /* 4. Brutal Escargot puzzle solved incrementally with tight node budget */
+    const char *escargot =
+        "100007090030020008009600500"
+        "005300900010080002600004000"
+        "300000010040000007007000300";
+    for (int i = 0; i < SK_CELLS; i++) given[i] = (uint8_t)(escargot[i] - '0');
+    CHECK(sk_game_start_puzzle(&g, given, SK_DIFF_EXPERT, "Escargot", true));
+    sk_solve_job_start(&job, &g);
+    steps = 0;
+    while (job.phase != SK_SOLVE_DONE && job.phase != SK_SOLVE_FAILED && steps++ < 2000) {
+        sk_solve_job_step(&job, &g, 100);
+    }
+    CHECK(job.phase == SK_SOLVE_DONE);
+    CHECK(job.needed_search);
+    CHECK(job.progress_pct == 100);
+    CHECK(sk_count_filled(g.board) == 81);
+    CHECK(!sk_has_immediate_conflict(g.board));
+
+    printf("[PASS] test_incremental_solver_job (escargot_steps=%d nodes=%llu)\n",
+           steps, (unsigned long long)job.nodes_explored);
+}
+
 int main(void) {
     test_solver_and_uniqueness();
     test_generator_all_difficulties();
     test_notes_undo_hint_and_victory();
     test_custom_loader_formats();
+    test_incremental_solver_job();
     printf("ALL TESTS PASSED\n");
     return 0;
 }
