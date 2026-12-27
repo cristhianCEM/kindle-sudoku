@@ -133,7 +133,8 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     ty += dh * 2 + tgap + sc(44, 1448, h);
 
     int btn_med = sc(96, 1448, h);
-    l->t_puzzles = (SK_Rect){ cx, ty, cw, btn_med };
+    l->t_puzzles = (SK_Rect){ cx, ty, dw, btn_med };
+    l->t_create  = (SK_Rect){ cx + dw + tgap, ty, cw - dw - tgap, btn_med };
     ty += btn_med + tgap;
     l->t_options = (SK_Rect){ cx, ty, dw, btn_med };
     l->t_quit    = (SK_Rect){ cx + dw + tgap, ty, cw - dw - tgap, btn_med };
@@ -144,16 +145,42 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     l->p_back   = (SK_Rect){ pad_x, pad_y + sc(10, 1448, h), nav_w, nav_h };
     l->p_reload = (SK_Rect){ w - pad_x - sc(200, 1072, w), pad_y + sc(10, 1448, h), sc(200, 1072, w), nav_h };
 
-    l->p_per_page = 7;
+    l->p_per_page = 6;
     int py = l->p_back.y + nav_h + sc(44, 1448, h);
-    int row_h = sc(126, 1448, h);
+    int row_h = sc(122, 1448, h);
     int rgap = sc(14, 1448, h);
     for (int i = 0; i < l->p_per_page; i++) {
         l->p_rows[i] = (SK_Rect){ pad_x, py + i * (row_h + rgap), inner_w, row_h };
     }
     int pnav_y = h - pad_y - sc(168, 1448, h);
+    l->p_create = (SK_Rect){ pad_x, pnav_y - sc(104, 1448, h), inner_w, sc(84, 1448, h) };
     l->p_prev = (SK_Rect){ pad_x, pnav_y, sc(220, 1072, w), nav_h };
     l->p_next = (SK_Rect){ w - pad_x - sc(220, 1072, w), pnav_y, sc(220, 1072, w), nav_h };
+
+    /* ---- Editor Layout (reuses exact portrait board & numpad) ---- */
+    l->ed_back = (SK_Rect){ pad_x + inner_w - sc(164, 1072, w), btn_y, sc(164, 1072, w), menu_h };
+    int ed_gap = sc(10, 1072, w);
+    if (ed_gap < 6) ed_gap = 6;
+    int ed_tw = (board_px - 4 * ed_gap) / 5;
+    for (int i = 0; i < 5; i++) {
+        int x = bx + i * (ed_tw + ed_gap);
+        int ww = (i == 4) ? (bx + board_px - x) : ed_tw;
+        l->ed_toolbar[i] = (SK_Rect){ x, tb_y, ww, toolbar_h };
+    }
+    int ecw = (w * 82) / 100;
+    int ech = sc(520, 1448, h);
+    int ecx = (w - ecw) / 2;
+    int ecy = (h - ech) / 2;
+    int ecpad = sc(36, 1072, w);
+    int ecbh = sc(84, 1448, h);
+    int ecbgap = sc(16, 1072, w);
+    int ecbw = (ecw - ecpad * 2 - ecbgap) / 2;
+    l->ed_card = (SK_Rect){ ecx, ecy, ecw, ech };
+    l->ed_play_now  = (SK_Rect){ ecx + ecpad, ecy + ech - ecpad - ecbh * 2 - sc(16, 1448, h),
+                                 ecw - ecpad * 2, ecbh };
+    l->ed_keep_edit = (SK_Rect){ ecx + ecpad, ecy + ech - ecpad - ecbh, ecbw, ecbh };
+    l->ed_go_list   = (SK_Rect){ ecx + ecpad + ecbw + ecbgap, ecy + ech - ecpad - ecbh,
+                                 ecw - ecpad * 2 - ecbw - ecbgap, ecbh };
 
     /* ---- Options Screen ---- */
     l->o_back = (SK_Rect){ pad_x, pad_y + sc(10, 1448, h), nav_w, nav_h };
@@ -185,9 +212,17 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
                            vw - vp * 2 - half_vw - sc(16, 1072, w), vb_h };
 }
 
+void sk_editor_reset(SK_Editor *ed) {
+    memset(ed, 0, sizeof(*ed));
+    ed->selected = 40;
+    snprintf(ed->status, sizeof(ed->status),
+             "Toca casillas y coloca pistas (mín. 17) · Se guarda en /mnt/us/sudokus/");
+}
+
 void sk_ui_init(SK_UI *ui, int w, int h) {
     memset(ui, 0, sizeof(*ui));
     ui->screen = SK_SCREEN_TITLE;
+    sk_editor_reset(&ui->ed);
     sk_ui_layout(&ui->lay, w, h);
 }
 
@@ -742,13 +777,18 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
                      dsubs[i], sc(20, 1448, l->h), false, 0x55);
     }
 
-    /* Custom puzzles button */
+    /* Custom puzzles & Create buttons */
     char pbtn[64];
-    snprintf(pbtn, sizeof(pbtn), "MIS PUZZLES  (%d)", pl ? pl->count : 0);
+    snprintf(pbtn, sizeof(pbtn), "MIS PUZZLES (%d)", pl ? pl->count : 0);
     sk_fill_round_rect(c, l->t_puzzles.x, l->t_puzzles.y, l->t_puzzles.w, l->t_puzzles.h, rad, 0xF0);
     sk_round_rect_outline(c, l->t_puzzles.x, l->t_puzzles.y, l->t_puzzles.w, l->t_puzzles.h, rad, 2, 0x22);
     sk_text_draw_aligned(c, l->t_puzzles.x, l->t_puzzles.y, l->t_puzzles.w, l->t_puzzles.h,
-                         pbtn, sc(30, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+                         pbtn, sc(26, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+
+    sk_fill_round_rect(c, l->t_create.x, l->t_create.y, l->t_create.w, l->t_create.h, rad, 0xFF);
+    sk_round_rect_outline(c, l->t_create.x, l->t_create.y, l->t_create.w, l->t_create.h, rad, 3, 0x11);
+    sk_text_draw_aligned(c, l->t_create.x, l->t_create.y, l->t_create.w, l->t_create.h,
+                         "+ CREAR SUDOKU", sc(26, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
 
     /* Options & Quit */
     sk_fill_round_rect(c, l->t_options.x, l->t_options.y, l->t_options.w, l->t_options.h, rad, 0xFF);
@@ -762,7 +802,7 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
                          "SALIR", sc(28, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
 
     sk_text_draw_aligned(c, 0, l->h - m - sc(64, 1448, l->h), l->w, sc(30, 1448, l->h),
-                         "Agrega tus puzzles (.txt / .sdm / .sdk) en /mnt/us/documents/sudoku_puzzles/",
+                         "Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/ (no aparecen como libros)",
                          sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
 }
 
@@ -809,11 +849,11 @@ static void draw_puzzles(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const 
                              "No se encontraron puzzles personalizados",
                              sc(30, 1448, l->h), true, 0x22, SK_ALIGN_CENTER);
         sk_text_draw_aligned(c, l->pad_x, my + sc(60, 1448, l->h), l->w - l->pad_x * 2, sc(36, 1448, l->h),
-                             "Copia archivos .txt, .sdm o .sdk en:",
+                             "Crea uno con el botón de abajo o copia archivos en:",
                              sc(24, 1448, l->h), false, 0x55, SK_ALIGN_CENTER);
         sk_text_draw_aligned(c, l->pad_x, my + sc(106, 1448, l->h), l->w - l->pad_x * 2, sc(36, 1448, l->h),
-                             "/mnt/us/documents/sudoku_puzzles/",
-                             sc(24, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+                             "/mnt/us/sudokus/",
+                             sc(26, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
     } else {
         int start = page * l->p_per_page;
         int rad = sc(14, 1448, l->h);
@@ -851,6 +891,12 @@ static void draw_puzzles(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const 
         }
     }
 
+    /* Create new puzzle button above pagination */
+    sk_fill_round_rect(c, l->p_create.x, l->p_create.y, l->p_create.w, l->p_create.h,
+                       sc(14, 1448, l->h), 0x11);
+    sk_text_draw_aligned(c, l->p_create.x, l->p_create.y, l->p_create.w, l->p_create.h,
+                         "+ CREAR NUEVO SUDOKU", sc(28, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
+
     draw_nav_button(c, l->p_prev, SK_ICON_NONE, "ANTERIOR", page > 0, l->h);
     draw_nav_button(c, l->p_next, SK_ICON_NONE, "SIGUIENTE", page + 1 < pages, l->h);
     char pinfo[48];
@@ -860,8 +906,202 @@ static void draw_puzzles(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const 
 
     sk_text_draw_aligned(c, l->pad_x, l->h - l->pad_y - sc(64, 1448, l->h),
                          l->w - l->pad_x * 2, sc(52, 1448, l->h),
-                         "Formatos: líneas de 81 dígitos (0 o .) con '| Título' o cuadrículas 9×9 (.txt/.sdm/.sdk)",
+                         "Carpeta: /mnt/us/sudokus/  ·  Se guardan en mis_sudokus.txt (.txt/.sdm/.sdk)",
                          sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
+}
+
+/* ---------- In-App Sudoku Creator / Editor ---------- */
+
+static bool editor_cell_conflict(const uint8_t grid[SK_CELLS], int cell) {
+    uint8_t v = grid[cell];
+    if (v == 0) return false;
+    int r = cell / 9, col = cell % 9, b = (r / 3) * 3 + (col / 3);
+    for (int i = 0; i < SK_CELLS; i++) {
+        if (i == cell || grid[i] != v) continue;
+        int ir = i / 9, ic = i % 9, ib = (ir / 3) * 3 + (ic / 3);
+        if (ir == r || ic == col || ib == b) return true;
+    }
+    return false;
+}
+
+static void draw_editor(SK_Canvas *c, const SK_Layout *l, const SK_Editor *ed, const SK_Game *g) {
+    sk_clear(c, 0xFF);
+    int clues = sk_count_clues(ed->grid);
+    bool has_conf = sk_has_immediate_conflict(ed->grid);
+    bool du_mode = (g->opts.refresh_mode == 0);
+
+    /* Header */
+    sk_text_draw(c, l->header.x, l->header.y + sc(10, 1448, l->h),
+                 "CREAR SUDOKU", sc(34, 1448, l->h), true, 0x00);
+    char sub[96];
+    if (has_conf) {
+        snprintf(sub, sizeof(sub), "Pistas: %d/81  ·  Hay números duplicados", clues);
+    } else if (clues < 17) {
+        snprintf(sub, sizeof(sub), "Pistas: %d/81  ·  Faltan %d para el mínimo (17)", clues, 17 - clues);
+    } else {
+        snprintf(sub, sizeof(sub), "Pistas: %d/81  ·  Listo para validar o guardar", clues);
+    }
+    sk_text_draw(c, l->header.x, l->header.y + sc(54, 1448, l->h),
+                 sub, sc(21, 1448, l->h), false, has_conf ? 0x00 : 0x55);
+    draw_nav_button(c, l->ed_back, SK_ICON_BACK, "VOLVER", true, l->h);
+    sk_fill_rect(c, l->header.x, l->header.y + l->header.h - 1, l->header.w, 1, 0xCC);
+
+    /* Board */
+    int bx = l->board.x, by = l->board.y, cs = l->cell_sz, bp = l->board.w;
+    int sel = ed->selected;
+    int sel_r = sel / 9, sel_c = sel % 9, sel_b = (sel_r / 3) * 3 + (sel_c / 3);
+    int sel_val = ed->grid[sel];
+    int dig_h = (cs * 63) / 100;
+
+    for (int i = 0; i < SK_CELLS; i++) {
+        int r = i / 9, col = i % 9, b = (r / 3) * 3 + (col / 3);
+        int cx = bx + col * cs, cy = by + r * cs;
+        bool is_sel = (i == sel);
+        bool is_peer = (!is_sel && (r == sel_r || col == sel_c || b == sel_b));
+        bool is_same = (sel_val > 0 && ed->grid[i] == sel_val && !is_sel);
+        bool is_err = editor_cell_conflict(ed->grid, i);
+
+        uint8_t bg = 0xFF;
+        if (!du_mode) {
+            if (is_sel) bg = 0xC6;
+            else if (is_same) bg = 0xD6;
+            else if (is_peer) bg = 0xEE;
+        }
+        sk_fill_rect(c, cx, cy, cs, cs, bg);
+        if (du_mode && is_peer && !is_same) {
+            sk_fill_dots(c, cx + 2, cy + 2, cs - 4, cs - 4, (cs > 80 ? 12 : 9), 1, 0x00);
+        }
+
+        if (is_err) {
+            int tri = cs / 4; if (tri < 14) tri = 14;
+            int ins_e = is_sel ? (cs / 24 + 1) : 0; if (ins_e > 6) ins_e = 6;
+            sk_fill_hatch(c, cx + 2, cy + 2, cs - 4, cs - 4, 11, du_mode ? 0x00 : 0x88);
+            int pad_c = cs / 6;
+            sk_fill_round_rect(c, cx + pad_c, cy + pad_c, cs - pad_c * 2, cs - pad_c * 2,
+                               cs / 8, is_sel ? 0xD8 : 0xF5);
+            int tx = cx + cs - ins_e, ty = cy + ins_e;
+            sk_fill_triangle(c, tx - tri, ty, tx, ty, tx, ty + tri, 0x00);
+            if (tri >= 18) {
+                int bar_h = tri / 3;
+                sk_fill_rect(c, tx - tri / 3, ty + tri / 10 + 1, 2, bar_h, 0xFF);
+                sk_fill_rect(c, tx - tri / 3, ty + tri / 10 + 1 + bar_h + 2, 2, 2, 0xFF);
+            }
+        }
+
+        if (ed->grid[i] != 0) {
+            sk_digit_draw_center(c, cx, cy, cs, cs, ed->grid[i], dig_h, true, 0x00);
+        }
+    }
+
+    for (int i = 1; i < 9; i++) {
+        if (i % 3 == 0) continue;
+        sk_fill_rect(c, bx + i * cs, by, 1, bp, du_mode ? 0x00 : 0x7A);
+        sk_fill_rect(c, bx, by + i * cs, bp, 1, du_mode ? 0x00 : 0x7A);
+    }
+    int box_t = cs / 30; if (box_t < 2) box_t = 2; if (box_t > 5) box_t = 5;
+    for (int i = 3; i < 9; i += 3) {
+        sk_fill_rect(c, bx + i * cs - box_t / 2, by, box_t, bp, 0x00);
+        sk_fill_rect(c, bx, by + i * cs - box_t / 2, bp, box_t, 0x00);
+    }
+    int out_t = cs / 22; if (out_t < 3) out_t = 3; if (out_t > 7) out_t = 7;
+    sk_rect_outline(c, bx - out_t / 2, by - out_t / 2, bp + out_t, bp + out_t, out_t, 0x00);
+    int ft = cs / 24; if (ft < 3) ft = 3; if (ft > 6) ft = 6;
+    sk_rect_outline(c, bx + sel_c * cs, by + sel_r * cs, cs + 1, cs + 1, ft, 0x00);
+
+    /* 5-button Editor Toolbar */
+    static const SK_Icon ed_icons[5] = {
+        SK_ICON_UNDO, SK_ICON_ERASE, SK_ICON_CLEAR, SK_ICON_CHECK, SK_ICON_PENCIL
+    };
+    static const char *ed_labels[5] = {
+        "DESH.", "BORRAR", "LIMPIAR", "VALIDAR", "GUARDAR"
+    };
+    int rad = sc(14, 1448, l->h);
+    int icon_sz = sc(28, 1448, l->h);
+    int txt_h = sc(18, 1448, l->h);
+    if (txt_h < 11) txt_h = 11;
+    bool can_save = (clues >= 17 && !has_conf);
+
+    for (int i = 0; i < 5; i++) {
+        SK_Rect r = l->ed_toolbar[i];
+        bool is_save = (i == 4);
+        bool disabled = (i == 0 && ed->undo_len <= 0) || (is_save && !can_save);
+        uint8_t bg = (is_save && can_save) ? 0x11 : (disabled ? 0xF5 : 0xFF);
+        uint8_t bd = (is_save && can_save) ? 0x00 : (disabled ? 0xBB : 0x33);
+        uint8_t fg = (is_save && can_save) ? 0xFF : (disabled ? 0x99 : 0x11);
+
+        sk_fill_round_rect(c, r.x, r.y, r.w, r.h, rad, bg);
+        sk_round_rect_outline(c, r.x, r.y, r.w, r.h, rad, (is_save && can_save) ? 3 : 2, bd);
+        int ix = r.x + (r.w - icon_sz) / 2;
+        int iy = r.y + (r.h - icon_sz - txt_h - sc(6, 1448, l->h)) / 2;
+        sk_draw_icon(c, ed_icons[i], ix, iy, icon_sz, fg);
+        sk_text_draw_aligned(c, r.x, iy + icon_sz + sc(4, 1448, l->h), r.w, txt_h + 2,
+                             ed_labels[i], txt_h, is_save, fg, SK_ALIGN_CENTER);
+    }
+
+    /* Numpad 1..9 (shows clue count used per digit) */
+    int main_h = (l->numpad[0].h * 48) / 100;
+    int cnt_h = (l->numpad[0].h * 18) / 100; if (cnt_h < 10) cnt_h = 10;
+    for (int d = 1; d <= 9; d++) {
+        SK_Rect r = l->numpad[d - 1];
+        int used = 0;
+        for (int k = 0; k < SK_CELLS; k++) if (ed->grid[k] == d) used++;
+        bool is_cur = (ed->grid[sel] == d);
+        sk_fill_round_rect(c, r.x, r.y, r.w, r.h, rad, is_cur ? 0x18 : 0xFF);
+        sk_round_rect_outline(c, r.x, r.y, r.w, r.h, rad, is_cur ? 3 : 2, 0x1A);
+        sk_digit_draw_center(c, r.x, r.y - sc(12, 1448, l->h), r.w, r.h, d, main_h, true,
+                             is_cur ? 0xFF : 0x00);
+        char cbuf[8];
+        snprintf(cbuf, sizeof(cbuf), "%d", used);
+        sk_text_draw_aligned(c, r.x, r.y + r.h - cnt_h - sc(10, 1448, l->h),
+                             r.w - sc(10, 1072, l->w), cnt_h + 2,
+                             cbuf, cnt_h, false, is_cur ? 0xDD : 0x66, SK_ALIGN_RIGHT);
+    }
+
+    /* Footer */
+    sk_text_draw_aligned(c, l->footer.x, l->footer.y, l->footer.w, l->footer.h,
+                         ed->status, sc(19, 1448, l->h), false, 0x44, SK_ALIGN_LEFT);
+
+    /* Saved confirmation modal */
+    if (ed->saved_modal) {
+        sk_fill_dots(c, 0, 0, l->w, l->h, 6, 2, 0x88);
+        SK_Rect card = l->ed_card;
+        int crad = sc(22, 1448, l->h);
+        sk_fill_round_rect(c, card.x + 8, card.y + 8, card.w, card.h, crad, 0x33);
+        sk_fill_round_rect(c, card.x, card.y, card.w, card.h, crad, 0xFF);
+        sk_round_rect_outline(c, card.x, card.y, card.w, card.h, crad, 4, 0x00);
+
+        int badge_r = sc(40, 1448, l->h);
+        int bcx = l->w / 2, bcy = card.y + sc(78, 1448, l->h);
+        sk_fill_circle(c, bcx, bcy, badge_r, 0x11);
+        sk_draw_icon(c, SK_ICON_CHECK, bcx - badge_r / 2, bcy - badge_r / 2, badge_r, 0xFF);
+
+        sk_text_draw_aligned(c, card.x, card.y + sc(136, 1448, l->h), card.w, sc(48, 1448, l->h),
+                             "¡SUDOKU GUARDADO!", sc(38, 1448, l->h), true, 0x00, SK_ALIGN_CENTER);
+        char meta[96];
+        snprintf(meta, sizeof(meta), "%s  ·  %s  ·  %s",
+                 ed->last_title, sk_diff_label(ed->last_diff),
+                 ed->last_unique ? "solución única" : "múltiples sol.");
+        sk_text_draw_aligned(c, card.x + sc(24, 1072, l->w), card.y + sc(196, 1448, l->h),
+                             card.w - sc(48, 1072, l->w), sc(36, 1448, l->h),
+                             meta, sc(24, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
+        sk_text_draw_aligned(c, card.x + sc(24, 1072, l->w), card.y + sc(238, 1448, l->h),
+                             card.w - sc(48, 1072, l->w), sc(30, 1448, l->h),
+                             ed->last_path, sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
+
+        sk_fill_round_rect(c, l->ed_play_now.x, l->ed_play_now.y, l->ed_play_now.w, l->ed_play_now.h, rad, 0x11);
+        sk_text_draw_aligned(c, l->ed_play_now.x, l->ed_play_now.y, l->ed_play_now.w, l->ed_play_now.h,
+                             "JUGAR AHORA", sc(28, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
+
+        sk_fill_round_rect(c, l->ed_keep_edit.x, l->ed_keep_edit.y, l->ed_keep_edit.w, l->ed_keep_edit.h, rad, 0xFF);
+        sk_round_rect_outline(c, l->ed_keep_edit.x, l->ed_keep_edit.y, l->ed_keep_edit.w, l->ed_keep_edit.h, rad, 2, 0x22);
+        sk_text_draw_aligned(c, l->ed_keep_edit.x, l->ed_keep_edit.y, l->ed_keep_edit.w, l->ed_keep_edit.h,
+                             "CREAR OTRO", sc(24, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+
+        sk_fill_round_rect(c, l->ed_go_list.x, l->ed_go_list.y, l->ed_go_list.w, l->ed_go_list.h, rad, 0xFF);
+        sk_round_rect_outline(c, l->ed_go_list.x, l->ed_go_list.y, l->ed_go_list.w, l->ed_go_list.h, rad, 2, 0x22);
+        sk_text_draw_aligned(c, l->ed_go_list.x, l->ed_go_list.y, l->ed_go_list.w, l->ed_go_list.h,
+                             "MIS PUZZLES", sc(24, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
+    }
 }
 
 /* ---------- Options Screen ---------- */
@@ -1001,6 +1241,9 @@ void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_Puzz
         case SK_SCREEN_VICTORY:
             draw_victory(c, &ui->lay, g);
             break;
+        case SK_SCREEN_EDITOR:
+            draw_editor(c, &ui->lay, &ui->ed, g);
+            break;
         case SK_SCREEN_GAME:
         default:
             sk_clear(c, 0xFF);
@@ -1049,6 +1292,11 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
             ui->puzzle_page = 0;
             return SK_ACT_RELOAD_CUSTOM;
         }
+        if (hit(l->t_create, x, y)) {
+            sk_editor_reset(&ui->ed);
+            ui->screen = SK_SCREEN_EDITOR;
+            return SK_ACT_FORCE_CLEAR;
+        }
         if (hit(l->t_options, x, y)) {
             ui->screen = SK_SCREEN_OPTIONS;
             return SK_ACT_FORCE_CLEAR;
@@ -1066,6 +1314,11 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
         }
         if (hit(l->p_reload, x, y)) {
             return SK_ACT_RELOAD_CUSTOM;
+        }
+        if (hit(l->p_create, x, y)) {
+            sk_editor_reset(&ui->ed);
+            ui->screen = SK_SCREEN_EDITOR;
+            return SK_ACT_FORCE_CLEAR;
         }
         int total = pl ? pl->count : 0;
         int pages = (total + l->p_per_page - 1) / l->p_per_page;
@@ -1142,6 +1395,106 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
         }
         if (hit(l->o_clean_screen, x, y)) {
             return SK_ACT_FORCE_CLEAR;
+        }
+        return SK_ACT_NONE;
+    }
+
+    if (ui->screen == SK_SCREEN_EDITOR) {
+        SK_Editor *ed = &ui->ed;
+        if (ed->saved_modal) {
+            if (hit(l->ed_play_now, x, y)) {
+                ed->saved_modal = false;
+                return SK_ACT_PLAY_SAVED;
+            }
+            if (hit(l->ed_keep_edit, x, y)) {
+                sk_editor_reset(ed);
+                return SK_ACT_FORCE_CLEAR;
+            }
+            if (hit(l->ed_go_list, x, y)) {
+                ed->saved_modal = false;
+                ui->screen = SK_SCREEN_PUZZLES;
+                ui->puzzle_page = 0;
+                return SK_ACT_RELOAD_CUSTOM;
+            }
+            return SK_ACT_NONE;
+        }
+        if (hit(l->ed_back, x, y)) {
+            ui->screen = SK_SCREEN_TITLE;
+            return SK_ACT_FORCE_CLEAR;
+        }
+        if (hit(l->board, x, y)) {
+            int col = (x - l->board.x) / l->cell_sz;
+            int row = (y - l->board.y) / l->cell_sz;
+            if (col >= 0 && col < 9 && row >= 0 && row < 9) {
+                ed->selected = row * 9 + col;
+                return SK_ACT_REDRAW;
+            }
+        }
+        for (int i = 0; i < 5; i++) {
+            if (!hit(l->ed_toolbar[i], x, y)) continue;
+            if (i == 0) { /* DESH. */
+                if (ed->undo_len > 0) {
+                    ed->undo_len--;
+                    ed->grid[ed->undo_cell[ed->undo_len]] = ed->undo_old[ed->undo_len];
+                    snprintf(ed->status, sizeof(ed->status), "Último cambio deshecho");
+                    return SK_ACT_REDRAW;
+                }
+                return SK_ACT_NONE;
+            } else if (i == 1) { /* BORRAR */
+                if (ed->grid[ed->selected] != 0) {
+                    if (ed->undo_len < SK_EDITOR_UNDO_MAX) {
+                        ed->undo_cell[ed->undo_len] = (uint8_t)ed->selected;
+                        ed->undo_old[ed->undo_len] = ed->grid[ed->selected];
+                        ed->undo_len++;
+                    }
+                    ed->grid[ed->selected] = 0;
+                    snprintf(ed->status, sizeof(ed->status), "Casilla borrada");
+                    return SK_ACT_REDRAW;
+                }
+                return SK_ACT_NONE;
+            } else if (i == 2) { /* LIMPIAR */
+                sk_editor_reset(ed);
+                snprintf(ed->status, sizeof(ed->status), "Tablero limpiado");
+                return SK_ACT_REDRAW;
+            } else if (i == 3) { /* VALIDAR */
+                int clues = sk_count_clues(ed->grid);
+                if (clues < 17) {
+                    snprintf(ed->status, sizeof(ed->status),
+                             "Faltan pistas (%d/17 mínimo para solución única)", clues);
+                } else if (sk_has_immediate_conflict(ed->grid)) {
+                    snprintf(ed->status, sizeof(ed->status),
+                             "Hay números duplicados en fila, columna o caja");
+                } else {
+                    int sols = sk_solve_count(ed->grid, 2, NULL, NULL);
+                    if (sols == 0) {
+                        snprintf(ed->status, sizeof(ed->status), "Este puzzle no tiene solución");
+                    } else {
+                        SK_Grade gr = sk_grade_puzzle(ed->grid);
+                        snprintf(ed->status, sizeof(ed->status),
+                                 "¡Válido! %s · %s (%d pistas)",
+                                 sk_diff_label(gr.difficulty),
+                                 (sols == 1) ? "solución única" : "múltiples soluciones",
+                                 clues);
+                    }
+                }
+                return SK_ACT_REDRAW;
+            } else if (i == 4) { /* GUARDAR */
+                return SK_ACT_SAVE_EDITOR;
+            }
+        }
+        for (int d = 1; d <= 9; d++) {
+            if (!hit(l->numpad[d - 1], x, y)) continue;
+            uint8_t old_v = ed->grid[ed->selected];
+            uint8_t new_v = (old_v == (uint8_t)d) ? 0 : (uint8_t)d;
+            if (ed->undo_len < SK_EDITOR_UNDO_MAX) {
+                ed->undo_cell[ed->undo_len] = (uint8_t)ed->selected;
+                ed->undo_old[ed->undo_len] = old_v;
+                ed->undo_len++;
+            }
+            ed->grid[ed->selected] = new_v;
+            snprintf(ed->status, sizeof(ed->status),
+                     "Pistas: %d/81 · Toca VALIDAR o GUARDAR", sk_count_clues(ed->grid));
+            return SK_ACT_REDRAW;
         }
         return SK_ACT_NONE;
     }

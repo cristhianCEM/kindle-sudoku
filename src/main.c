@@ -78,6 +78,13 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         sk_game_select(g, 2);
         sk_game_input_digit(g, 5); /* Conflicts with row 0 col 0 (5) */
         sk_ui_set_status(ui, "Conflicto detectado en fila 1 (dígito 5 duplicado)");
+    } else if (strcmp(scene, "editor") == 0) {
+        ui->screen = SK_SCREEN_EDITOR;
+        sk_editor_reset(&ui->ed);
+        if (pl->count > 0) memcpy(ui->ed.grid, pl->items[0].given, SK_CELLS);
+        ui->ed.selected = 2;
+        snprintf(ui->ed.status, sizeof(ui->ed.status),
+                 "¡Válido! MEDIO · solución única (30 pistas)");
     } else if (strcmp(scene, "solve_confirm") == 0) {
         ui->screen = SK_SCREEN_GAME;
         sk_game_fill_auto_notes(g);
@@ -297,6 +304,45 @@ int main(int argc, char **argv) {
 
             case SK_ACT_RELOAD_CUSTOM:
                 sk_loader_scan_default(puzzles_dir, &puzzles);
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, true);
+                break;
+
+            case SK_ACT_SAVE_EDITOR: {
+                char save_dir[256], err[96] = "", stitle[48] = "", spath[128] = "";
+                SK_Difficulty sdiff = SK_DIFF_MEDIUM;
+                bool suniq = true;
+                sk_loader_default_save_dir(puzzles_dir, save_dir, sizeof(save_dir));
+                int rc = sk_loader_save_custom(save_dir, ui.ed.grid, &puzzles,
+                                               &sdiff, &suniq,
+                                               stitle, sizeof(stitle),
+                                               spath, sizeof(spath),
+                                               err, sizeof(err));
+                if (rc == 1) {
+                    sk_loader_scan_default(puzzles_dir, &puzzles);
+                    ui.ed.saved_modal = true;
+                    ui.ed.last_diff = sdiff;
+                    ui.ed.last_unique = suniq;
+                    snprintf(ui.ed.last_title, sizeof(ui.ed.last_title), "%s", stitle);
+                    snprintf(ui.ed.last_path, sizeof(ui.ed.last_path), "%s", spath);
+                    snprintf(ui.ed.status, sizeof(ui.ed.status), "Guardado: %s", stitle);
+                } else {
+                    snprintf(ui.ed.status, sizeof(ui.ed.status), "%s",
+                             err[0] ? err : "No se pudo guardar el puzzle");
+                }
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                present_canvas(&canvas, &game, rc == 1);
+                break;
+            }
+
+            case SK_ACT_PLAY_SAVED:
+                if (sk_game_start_puzzle(&game, ui.ed.grid, ui.ed.last_diff,
+                                         ui.ed.last_title, true)) {
+                    ui.screen = SK_SCREEN_GAME;
+                    sk_ui_set_status(&ui, "Jugando tu puzzle personalizado");
+                    sk_save_game(&game, save_path);
+                    last_sec_us = sk_now_us();
+                }
                 sk_ui_render(&canvas, &ui, &game, &puzzles);
                 present_canvas(&canvas, &game, true);
                 break;
