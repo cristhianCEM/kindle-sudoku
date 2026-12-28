@@ -1537,7 +1537,7 @@ static void draw_options(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
     int qrad = sc(14, 1448, l->h);
     sk_fill_round_rect(c, l->o_quick_btn.x, l->o_quick_btn.y, l->o_quick_btn.w, l->o_quick_btn.h, qrad, 0x18);
     sk_text_draw_aligned(c, l->o_quick_btn.x, l->o_quick_btn.y, l->o_quick_btn.w, l->o_quick_btn.h,
-                         "LUZ FRONTAL, ÁMBAR, CONTRASTE Y MODO AVIÓN",
+                         "LUZ FRONTAL, ÁMBAR, MODO OSCURO Y AVIÓN",
                          sc(22, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
     draw_nav_button(c, l->o_clean_screen, SK_ICON_CLEAR, "LIMPIAR PANTALLA (GC16)", true, l->h);
     sk_text_draw_aligned(c, l->pad_x, l->o_clean_screen.y + l->o_clean_screen.h + sc(22, 1448, l->h),

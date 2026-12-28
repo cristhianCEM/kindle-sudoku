@@ -184,6 +184,14 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         sk_game_input_digit(g, g->solution[2]);
         sk_game_select(g, 1);
         g->notes_mode = true;
+    } else if (strcmp(scene, "dark_mode") == 0) {
+        sk_fb_set_contrast(1);
+        ui->screen = SK_SCREEN_GAME;
+        sk_game_fill_auto_notes(g);
+        sk_game_select(g, 2);
+        sk_game_input_digit(g, g->solution[2]);
+        sk_game_select(g, 10);
+        g->notes_mode = true;
     } else if (strcmp(scene, "quick_settings") == 0) {
         SK_QuickUI q;
         sk_quick_init(&q, 1);

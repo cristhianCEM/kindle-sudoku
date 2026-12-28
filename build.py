@@ -168,6 +168,7 @@ def run_tests() -> None:
         ("1072x1448", "puzzles", "puzzles"),
         ("1072x1448", "options", "options"),
         ("1072x1448", "quick_settings", "quick_settings"),
+        ("1072x1448", "dark_mode", "dark_mode"),
         ("1072x1448", "game_menu", "game_menu"),
         ("1072x1448", "restart_confirm", "restart_confirm"),
         ("1072x1448", "victory", "victory"),
