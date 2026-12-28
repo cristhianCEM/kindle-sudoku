@@ -7,6 +7,7 @@
 #include "sk_gfx.h"
 #include "sk_loader.h"
 #include "sk_platform.h"
+#include "sk_quick.h"
 #include "sk_save.h"
 #include "sk_sudoku.h"
 #include "sk_ui.h"
@@ -183,6 +184,17 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
         sk_game_input_digit(g, g->solution[2]);
         sk_game_select(g, 1);
         g->notes_mode = true;
+    } else if (strcmp(scene, "quick_settings") == 0) {
+        SK_QuickUI q;
+        sk_quick_init(&q, 1);
+        sk_quick_open(&q);
+        ui->screen = SK_SCREEN_GAME;
+        sk_game_fill_auto_notes(g);
+        sk_ui_render(c, ui, g, pl);
+        sk_quick_draw_handle(c, c->w, c->h);
+        sk_quick_render(c, &q, c->w, c->h);
+        sk_platform_dump_frame("preview", c->curr, c->w, c->h, c->w);
+        return;
     } else {
         ui->screen = SK_SCREEN_GAME;
         sk_game_fill_auto_notes(g);
@@ -201,6 +213,7 @@ static void run_headless_scene(SK_Canvas *c, SK_UI *ui, SK_Game *g,
     }
 
     sk_ui_render(c, ui, g, pl);
+    sk_quick_draw_handle(c, c->w, c->h);
     sk_platform_dump_frame("preview", c->curr, c->w, c->h, c->w);
 }
 
@@ -293,11 +306,15 @@ int main(int argc, char **argv) {
         }
     }
 
+    SK_QuickUI quick;
+    sk_quick_init(&quick, game.opts.contrast_mode);
+
     SK_SolverJob solver;
     memset(&solver, 0, sizeof(solver));
     uint32_t puzzle_counter = (uint32_t)(sk_rng_next(&rng) % 900u) + 100u;
     ui.screen = SK_SCREEN_TITLE;
     sk_ui_render(&canvas, &ui, &game, &puzzles);
+    sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
     present_canvas(&canvas, &game, true);
 
     uint64_t last_sec_us = sk_now_us();
@@ -306,12 +323,50 @@ int main(int argc, char **argv) {
 
     while (running) {
         int wait_ms = 250;
-        if (ui.solving) {
+        if (ui.solving && !quick.open) {
             wait_ms = (solver.phase == SK_SOLVE_FILLING) ? 140 : 0;
         }
         sk_input_wait(wait_ms);
         SK_InputState in;
         sk_input_poll(&in);
+
+        if (quick.open) {
+            if (in.quit_requested || (in.keys_pressed & SK_KEY_QUIT)) {
+                if (ui.solving) sk_solve_job_cancel(&solver, &game);
+                sk_save_game(&game, save_path);
+                break;
+            }
+            SK_QuickAction qa = sk_quick_handle_input(&quick, &in, canvas.w, canvas.h);
+            if (qa == SK_QA_CONTRAST) {
+                game.opts.contrast_mode = quick.contrast_mode;
+                sk_save_game(&game, save_path);
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, true);
+            } else if (qa == SK_QA_HW_CHANGED) {
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, false);
+            } else if (qa == SK_QA_CLOSE || qa == SK_QA_FORCE_CLEAR) {
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, true);
+            }
+            last_sec_us = sk_now_us();
+            continue;
+        }
+
+        if (sk_quick_detect_swipe(&in, canvas.w, canvas.h)) {
+            sk_quick_open(&quick);
+            sk_ui_render(&canvas, &ui, &game, &puzzles);
+            sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+            sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+            present_canvas(&canvas, &game, false);
+            last_sec_us = sk_now_us();
+            continue;
+        }
 
         SK_Action act = sk_ui_handle_input(&ui, &game, &puzzles, &in);
         uint64_t now = sk_now_us();
@@ -332,6 +387,14 @@ int main(int argc, char **argv) {
 
         SK_Browser *br = &ui.br;
         switch (act) {
+            case SK_ACT_OPEN_QUICK:
+                sk_quick_open(&quick);
+                sk_ui_render(&canvas, &ui, &game, &puzzles);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, false);
+                break;
+
             case SK_ACT_QUIT:
                 if (ui.solving) sk_solve_job_cancel(&solver, &game);
                 sk_save_game(&game, save_path);

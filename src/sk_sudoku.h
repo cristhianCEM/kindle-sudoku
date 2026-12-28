@@ -54,6 +54,7 @@ typedef struct {
     uint8_t error_mode;      /* SK_ErrorMode */
     uint8_t refresh_mode;    /* 0=DU, 1=DU4, 2=GL16 */
     uint8_t flip_180;
+    uint8_t contrast_mode;   /* 0=Normal, 1=Alto, 2=Máximo (fits trailing pad byte) */
 } SK_Options;
 
 typedef struct {

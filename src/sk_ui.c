@@ -263,9 +263,10 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     for (int i = 0; i < 7; i++) {
         l->o_rows[i] = (SK_Rect){ pad_x, oy + i * (orow_h + ogap), inner_w, orow_h };
     }
-    int util_y = oy + 7 * (orow_h + ogap) + sc(38, 1448, h);
-    int util_h = sc(94, 1448, h);
-    l->o_clean_screen = (SK_Rect){ pad_x, util_y, inner_w, util_h };
+    int util_y = oy + 7 * (orow_h + ogap) + sc(30, 1448, h);
+    int util_h = sc(84, 1448, h);
+    l->o_quick_btn = (SK_Rect){ pad_x, util_y, inner_w, util_h };
+    l->o_clean_screen = (SK_Rect){ pad_x, util_y + util_h + sc(16, 1448, h), inner_w, util_h };
 
     /* ---- In-Game Pause / Current-Puzzle Menu ---- */
     int gmw = (w * 84) / 100;
@@ -1533,11 +1534,16 @@ static void draw_options(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
                              sc(22, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
     }
 
+    int qrad = sc(14, 1448, l->h);
+    sk_fill_round_rect(c, l->o_quick_btn.x, l->o_quick_btn.y, l->o_quick_btn.w, l->o_quick_btn.h, qrad, 0x18);
+    sk_text_draw_aligned(c, l->o_quick_btn.x, l->o_quick_btn.y, l->o_quick_btn.w, l->o_quick_btn.h,
+                         "LUZ FRONTAL, ÁMBAR, CONTRASTE Y MODO AVIÓN",
+                         sc(22, 1448, l->h), true, 0xFF, SK_ALIGN_CENTER);
     draw_nav_button(c, l->o_clean_screen, SK_ICON_CLEAR, "LIMPIAR PANTALLA (GC16)", true, l->h);
-    sk_text_draw_aligned(c, l->pad_x, l->o_clean_screen.y + l->o_clean_screen.h + sc(34, 1448, l->h),
-                         l->w - l->pad_x * 2, sc(34, 1448, l->h),
-                         "Las acciones de la partida (Reiniciar, Borrar notas, Solucionar) están en MENÚ.",
-                         sc(20, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
+    sk_text_draw_aligned(c, l->pad_x, l->o_clean_screen.y + l->o_clean_screen.h + sc(22, 1448, l->h),
+                         l->w - l->pad_x * 2, sc(32, 1448, l->h),
+                         "Consejo: desliza hacia abajo desde el borde superior en cualquier pantalla",
+                         sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
 }
 
 static void count_user_progress(const SK_Game *g, int *out_digits, int *out_note_cells);
@@ -1743,6 +1749,10 @@ void sk_ui_render(SK_Canvas *c, const SK_UI *ui, const SK_Game *g, const SK_Puzz
             else if (ui->confirm_solve)   draw_solve_confirm(c, &ui->lay);
             break;
     }
+
+    sk_fill_round_rect(c, (c->w - sc(76, 1072, c->w)) / 2, sc(4, 1448, c->h),
+                       sc(76, 1072, c->w), sc(5, 1448, c->h) < 3 ? 3 : sc(5, 1448, c->h),
+                       2, 0xB8);
 
     if (ui->busy_generating) {
         int bw = sc(440, 1072, c->w);
@@ -2051,6 +2061,9 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
         if (hit(l->o_rows[6], x, y)) {
             g->opts.flip_180 = !g->opts.flip_180;
             return SK_ACT_FLIP_180;
+        }
+        if (hit(l->o_quick_btn, x, y)) {
+            return SK_ACT_OPEN_QUICK;
         }
         if (hit(l->o_clean_screen, x, y)) {
             return SK_ACT_FORCE_CLEAR;

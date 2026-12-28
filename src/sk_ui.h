@@ -47,6 +47,7 @@ typedef enum {
     SK_ACT_SAVE_EDITOR,
     SK_ACT_PLAY_SAVED,
     SK_ACT_SAVE,
+    SK_ACT_OPEN_QUICK,
     SK_ACT_FLIP_180,
     SK_ACT_START_SOLVE,
     SK_ACT_CANCEL_SOLVE,
@@ -194,6 +195,7 @@ typedef struct {
     /* Options (global settings only) */
     SK_Rect o_back;
     SK_Rect o_rows[7];
+    SK_Rect o_quick_btn;
     SK_Rect o_clean_screen;
 
     /* In-game pause / current-puzzle menu */

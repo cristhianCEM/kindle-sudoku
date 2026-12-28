@@ -101,6 +101,7 @@ bool sk_load_game(SK_Game *g, const char *path) {
     g->opts = blob.opts;
     if (g->opts.error_mode > SK_ERR_OFF) g->opts.error_mode = SK_ERR_CONFLICTS;
     if (g->opts.refresh_mode > 2) g->opts.refresh_mode = 2;
+    if (g->opts.contrast_mode > 2) g->opts.contrast_mode = 0;
     g->solved_count = (blob.solved_count >= 0 && blob.solved_count <= SK_MAX_SOLVED_HASHES)
                       ? blob.solved_count : 0;
     memcpy(g->solved_hashes, blob.solved_hashes, sizeof(g->solved_hashes));
