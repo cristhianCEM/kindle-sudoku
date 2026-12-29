@@ -43,7 +43,12 @@ Este proyecto reutiliza el mismo ecosistema nativo ya probado en `kindle-space-i
 - **Deshacer agrupado (Undo)** de hasta 512 acciones: si colocar un número borró notas vecinas automáticamente, **DESH.** restaura tanto la casilla como las notas en un solo toque.
 - **Navegación clara en 3 zonas**: **Inicio** (elegir o crear sudokus), **MENÚ DE PARTIDA** dentro del tablero (acciones solo del sudoku actual: reanudar, reiniciar con aviso, borrar todas las notas, solucionar) y **AJUSTES** globales (preferencias de pantalla, notas, cronómetro y rotación).
 - **Auto-guardado atómico** en `/mnt/us/sudokus/.kindle_sudoku_save` (partida en curso, notas, cronómetro, opciones y puzzles resueltos).
-- **Modos de refresco e-ink**: `GL16` (papel suave de 16 grises, por defecto), `DU4` (4 grises rápido) y `DU` (B/N ultrarrápido con patrones punteados).
+- **Panel de Configuración Rápida Kindle (`sk_quick`)**:
+  - Accesible desde el **botón de engranaje** junto a `MENÚ`, deslizando hacia abajo desde el borde superior o desde `AJUSTES` (brillo, luz cálida, tema `Claro`/`Oscuro`, modo avión y limpieza `GC16`).
+- **Modos de refresco e-ink**:
+  - **`GL16`** (por defecto): 16 niveles de gris suaves (*aspecto papel*).
+  - **`DU4 (4g)`**: 4 tonos de gris contrastados (en Kindles MTK como Paperwhite 5, donde la waveform `7` no está cargada, usa `WFM_GL16_FAST` con cuantización de 4 niveles).
+  - **`DU (B/N)`**: blanco y negro puro con trama ordenada Bayer `4×4` para máxima velocidad.
 
 ---
 
