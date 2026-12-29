@@ -130,6 +130,7 @@ typedef struct {
     int pad_x, pad_y;
     SK_Rect header;
     SK_Rect timer_pill;
+    SK_Rect btn_quick;
     SK_Rect btn_menu;
 
     SK_Rect board;

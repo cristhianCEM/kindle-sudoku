@@ -48,9 +48,11 @@ void sk_ui_layout(SK_Layout *l, int w, int h) {
     int btn_y = pad_y + (header_h - menu_h) / 2;
     l->btn_menu = (SK_Rect){ pad_x + inner_w - menu_w, btn_y, menu_w, menu_h };
 
+    int timer_gap = sc(10, 1072, w);
+    l->btn_quick = (SK_Rect){ l->btn_menu.x - timer_gap - menu_h, btn_y, menu_h, menu_h };
+
     int timer_w = sc(126, 1072, w);
-    int timer_gap = sc(12, 1072, w);
-    l->timer_pill = (SK_Rect){ l->btn_menu.x - timer_gap - timer_w, btn_y, timer_w, menu_h };
+    l->timer_pill = (SK_Rect){ l->btn_quick.x - timer_gap - timer_w, btn_y, timer_w, menu_h };
 
     int top_after_hdr = pad_y + header_h + gap;
     int bottom_zone = gap + toolbar_h + gap + numpad_h + gap + footer_h + pad_y;
@@ -386,8 +388,15 @@ static void draw_header(SK_Canvas *c, const SK_Layout *l, const SK_Game *g) {
                              tbuf, sc(26, 1448, l->h), true, 0x11, SK_ALIGN_CENTER);
     }
 
-    /* Menu button */
+    /* Quick settings gear button */
     int mrad = sc(12, 1448, l->h);
+    sk_fill_round_rect(c, l->btn_quick.x, l->btn_quick.y, l->btn_quick.w, l->btn_quick.h, mrad, 0xFF);
+    sk_round_rect_outline(c, l->btn_quick.x, l->btn_quick.y, l->btn_quick.w, l->btn_quick.h, mrad, 2, 0x11);
+    int gsz = (l->btn_quick.h * 56) / 100;
+    sk_draw_icon(c, SK_ICON_GEAR, l->btn_quick.x + (l->btn_quick.w - gsz) / 2,
+                 l->btn_quick.y + (l->btn_quick.h - gsz) / 2, gsz, 0x11);
+
+    /* Menu button */
     sk_fill_round_rect(c, l->btn_menu.x, l->btn_menu.y, l->btn_menu.w, l->btn_menu.h, mrad, 0xFF);
     sk_round_rect_outline(c, l->btn_menu.x, l->btn_menu.y, l->btn_menu.w, l->btn_menu.h, mrad, 2, 0x11);
     int icon_sz = sc(28, 1448, l->h);
@@ -2309,6 +2318,10 @@ static SK_Action handle_tap(SK_UI *ui, SK_Game *g, const SK_PuzzleList *pl, int 
             return SK_ACT_FORCE_CLEAR;
         }
         return SK_ACT_NONE;
+    }
+
+    if (hit(l->btn_quick, x, y)) {
+        return SK_ACT_OPEN_QUICK;
     }
 
     if (hit(l->btn_menu, x, y)) {
