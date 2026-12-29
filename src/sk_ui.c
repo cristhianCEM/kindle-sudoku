@@ -899,9 +899,12 @@ static void draw_title(SK_Canvas *c, const SK_Layout *l, const SK_Game *g, const
     sk_text_draw_aligned(c, l->t_quit.x, l->t_quit.y, l->t_quit.w, l->t_quit.h,
                          "SALIR", sc(28, 1448, l->h), false, 0x33, SK_ALIGN_CENTER);
 
+#ifndef APP_VERSION
+#define APP_VERSION "1.2.0"
+#endif
     sk_text_draw_aligned(c, 0, l->h - m - sc(64, 1448, l->h), l->w, sc(30, 1448, l->h),
-                         "v1.1.0  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
-                         sc(19, 1448, l->h), false, 0x66, SK_ALIGN_CENTER);
+                         "v" APP_VERSION "  ·  Puzzles (.txt / .sdm / .sdk) en /mnt/us/sudokus/",
+                         sc(20, 1448, l->h), true, 0x44, SK_ALIGN_CENTER);
 }
 
 /* ---------- Custom Puzzles Browser ---------- */
